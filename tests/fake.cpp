@@ -4,8 +4,10 @@
 
 #include <QDBusMetaType>
 #include <QDBusObjectPath>
+#include <QDBusVariant>
 #include <QDir>
 #include <QFile>
+#include <QTimer>
 #include <QTest>
 
 bool
@@ -46,6 +48,26 @@ Fake::introspect (const QString &) const
   return R"(<interface name="org.freedesktop.UPower.Device">
     <method name="SetChargeStrategy"><arg direction="in" type="s"/></method>
   </interface>)";
+}
+
+void
+Fake::notify (const QString &service, const QString &key, const QVariant &value)
+{
+  const bool battery = service == upower;
+  auto signal = QDBusMessage::createSignal (
+    battery ? "/dev/bat" : "/org/freedesktop/UPower/PowerProfiles",
+    properties_interface, "PropertiesChanged");
+  signal << (battery ? QString (device_interface) : service)
+         << QVariantMap { { key, value } } << QStringList {};
+  QVERIFY (bus.send (signal));
+}
+
+void
+Fake::device_event (const QString &event)
+{
+  auto signal = QDBusMessage::createSignal ("/org/freedesktop/UPower", upower, event);
+  signal << QVariant::fromValue (QDBusObjectPath ("/dev/bat"));
+  QVERIFY (bus.send (signal));
 }
 
 bool
@@ -99,8 +121,55 @@ Fake::handleMessage (const QDBusMessage &m, const QDBusConnection &connection)
     }
   if (m.member () == "Introspect")
     return connection.send (m.createReply (QVariant ("<node>" + introspect (m.path ()) + "</node>")));
-  data.writes << m.member ();
-  return false;
+  return change (m, connection);
+}
+
+bool
+Fake::change (const QDBusMessage &m, const QDBusConnection &connection)
+{
+  const auto args = m.arguments ();
+  const bool battery = m.member () == "SetChargeStrategy"
+                       && m.interface () == device_interface && m.signature () == "s";
+  const QString provider = args.value (0).toString ();
+  const bool profile = m.member () == "Set" && m.interface () == properties_interface
+                       && m.signature () == "ssv" && args.value (1) == "ActiveProfile"
+                       && ((provider == profiles && m.path () == "/org/freedesktop/UPower/PowerProfiles")
+                           || (provider == legacy_profiles && m.path () == "/net/hadess/PowerProfiles"));
+  const QString value = battery ? provider
+    : args.value (2).value<QDBusVariant> ().variant ().toString ();
+  data.writes << (battery ? m.path () : profile ? provider : "unexpected") + "=" + value;
+  if (!battery && !profile)
+    return false;
+  const auto update = [this, battery, value] {
+    if (battery)
+      data.charge = value == "Fast" ? 8 : value == "Standard" ? 16 : 128;
+    else
+      data.active = value;
+  };
+  switch (data.behavior)
+    {
+    case Fixture::Accept: update (); break;
+    case Fixture::Ignore: break;
+    case Fixture::Timeout:
+      m.setDelayedReply (true);
+      return true;
+    case Fixture::Delay:
+      QTimer::singleShot (100, this, update);
+      break;
+    case Fixture::Remove:
+      data.removed = true;
+      device_event ("DeviceRemoved");
+      break;
+    case Fixture::Restart:
+      bus.unregisterService (provider);
+      bus.registerService (provider);
+      break;
+    case Fixture::Deny:
+      return connection.send (m.createErrorReply (QDBusError::AccessDenied, "denied"));
+    case Fixture::Cancel:
+      return connection.send (m.createErrorReply ("org.example.Cancelled", "canceled"));
+    }
+  return connection.send (m.createReply ());
 }
 
 void

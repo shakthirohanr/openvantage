@@ -6,6 +6,7 @@
 #include <QDBusReply>
 #include <algorithm>
 #include <QRegularExpression>
+#include <QXmlStreamReader>
 
 namespace
 {
@@ -20,6 +21,37 @@ constexpr Strategy strategies[] = {
   { 8, "Fast", "fast" }, { 16, "Standard", "standard" },
   { 128, "Long Life", "long-life" }
 };
+
+// Some UPower versions expose charge information without a usable setter.
+bool
+has_setter (const QString &xml)
+{
+  QXmlStreamReader reader (xml);
+  bool device = false;
+  bool setter = false;
+  QString inputs;
+  while (!reader.atEnd ())
+    {
+      reader.readNext ();
+      const auto name = reader.name ();
+      if (reader.isStartElement ())
+        {
+          const auto attributes = reader.attributes ();
+          if (name == u"interface")
+            device = attributes.value ("name") == QLatin1String (device_interface);
+          if (name == u"method")
+            {
+              setter = device && attributes.value ("name") == u"SetChargeStrategy";
+              inputs.clear ();
+            }
+          if (setter && name == u"arg" && attributes.value ("direction") != u"out")
+            inputs += attributes.value ("type");
+        }
+      else if (reader.isEndElement () && name == u"method" && setter)
+        return inputs == "s";
+    }
+  return false;
+}
 
 // Process devices in parallel. The parent owns every unfinished D-Bus call.
 class BatteryScan : public QObject
@@ -115,7 +147,15 @@ private:
 
       battery.availability = battery.choices.isEmpty ()
         ? Availability::Unsupported : Availability::Available;
-      add (battery);
+      if (battery.choices.isEmpty () || mask.typeId () != QMetaType::UInt)
+        return add (battery);
+      const auto introspect = QDBusMessage::createMethodCall (
+        result.owner, battery.path, "org.freedesktop.DBus.Introspectable",
+        "Introspect");
+      send_call (this, introspect, [this, battery] (const QDBusMessage &xml) mutable {
+        battery.writable = has_setter (QDBusReply<QString> (xml).value ());
+        add (battery);
+      });
     });
   }
 
@@ -155,6 +195,15 @@ valid_battery_id (const QString &id)
 {
   static const QRegularExpression pattern ("\\A[A-Za-z0-9][A-Za-z0-9_-]{0,127}\\z");
   return pattern.match (id).hasMatch ();
+}
+
+QString
+charge_name (const QString &token)
+{
+  for (const auto &mode : strategies)
+    if (token == mode.token)
+      return mode.name;
+  return {};
 }
 
 void

@@ -34,6 +34,7 @@ struct Snapshot
 using Discovered = std::function<void (Snapshot)>;
 void read_batteries (QObject *context, Discovered done);
 void read_profiles (QObject *context, Discovered done);
+QString charge_name (const QString &token);
 bool valid_battery_id (const QString &id);
 bool valid_profile (const QString &name);
 
@@ -42,6 +43,7 @@ inline constexpr auto device_interface = "org.freedesktop.UPower.Device";
 inline constexpr auto profiles = "org.freedesktop.UPower.PowerProfiles";
 inline constexpr auto legacy_profiles = "net.hadess.PowerProfiles";
 
+// Each group runs independently. Only change() may begin a write.
 class PowerSource : public QObject
 {
   Q_OBJECT
@@ -49,6 +51,8 @@ class PowerSource : public QObject
 public:
   explicit PowerSource (Source source, QObject *parent = nullptr);
   const Snapshot &state () const { return observed; }
+  bool pending () const { return !requested.isEmpty (); }
+  void change (const QString &choice, const QString &battery = {});
 
 public slots:
   void refresh ();
@@ -56,6 +60,7 @@ public slots:
 signals:
   void updated ();
   void refreshed ();
+  void finished (bool success, const QString &message, const QString &device);
 
 private slots:
   void topology_changed ();
@@ -65,6 +70,8 @@ private slots:
 private:
   void scan ();
   void accept (Snapshot result);
+  void apply (const Setting &setting);
+  void complete (bool success, QString feedback);
   void idle ();
 
   const Source source;
@@ -72,4 +79,12 @@ private:
   bool scanning = false;
   bool queued = false;
   bool stale = false;
+  bool validate_again = false;
+  QString requested;
+  QString target;
+  QString original_owner;
+  QString original_path;
+  QString write_error;
+  bool sent = false;
+  bool settled = false;
 };

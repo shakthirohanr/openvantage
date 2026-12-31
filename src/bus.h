@@ -11,6 +11,7 @@ void send_call (QObject *context, const QDBusMessage &request, Reply done,
                 int timeout_ms = 3000);
 QDBusMessage get_properties (const QString &service, const QString &path,
                              const QString &interface);
+QString request_error (const QDBusMessage &reply);
 inline constexpr auto properties_interface = "org.freedesktop.DBus.Properties";
 
 // Qt does not expose the sender on method returns. Resolve the provider's

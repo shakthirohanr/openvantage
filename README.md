@@ -1,10 +1,7 @@
 # OpenVantage
 
-OpenVantage shows battery charging settings, power profiles and the CPU
-temperature limit on Lenovo laptops running Linux. It only reads settings.
-
-It has been tested on a Lenovo LOQ 15AHP9 running CachyOS.
-The project is independent of Lenovo.
+OpenVantage lets you change charging modes and power profiles on Linux.
+It checks each change and shows the setting your laptop reports.
 
 ## Build and run
 
@@ -12,20 +9,22 @@ Install a C++17 compiler, CMake 3.20 or newer, Make or Ninja, and the Qt 6
 Core and D-Bus development packages. Tests also need Qt Test and
 `dbus-run-session`.
 
-Run these commands from the project directory to build OpenVantage and
-show your current settings.
+Run these commands to build the app, run the tests and show the current settings.
 
 ```sh
 cmake -S . -B build
 cmake --build build
+ctest --test-dir build --output-on-failure
 ./build/openvantage --status
 ```
 
-Run the tests with this command.
+Run `--help` to see all commands.
 
-```sh
-ctest --test-dir build --output-on-failure
-```
+Charging requires a version of UPower that supports charging strategies.
+Run the app as a regular user.
+
+Only read access has been tested on a Lenovo LOQ 15AHP9 running CachyOS.
+The automated tests use simulated services and hardware for changes.
 
 ## License
 

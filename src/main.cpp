@@ -1,21 +1,58 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "i18n.h"
+#include "firmware.h"
 #include "status.h"
 
 #include <QCoreApplication>
 #include <clocale>
 #include <cstdio>
-#include <cstring>
 
 namespace
 {
-static const char usage[]
-  = "Usage: openvantage OPTION\n"
-    "Show power settings of a Lenovo laptop.  Nothing is changed.\n\n"
-    "  --status    print current settings and supported values\n"
-    "  --help      print this help and exit\n"
-    "  --version   print version information and exit\n\n"
-    "OpenVantage is unofficial and not affiliated with Lenovo.\n";
+struct Options
+{
+  QString action;
+  QString value;
+  QString battery;
+};
+
+bool
+parse (int argc, char **argv, Options &options)
+{
+  for (int i = 1; i < argc; ++i)
+    {
+      const QString arg = QString::fromLocal8Bit (argv[i]);
+      if (arg == "--" && i + 1 == argc)
+        break;
+      const auto key = arg.section ('=', 0, 0);
+      if (key == "--battery" || key == "--charge" || key == "--profile")
+        {
+          QString value;
+          if (arg.contains ('='))
+            value = arg.section ('=', 1);
+          else if (i + 1 < argc)
+            value = QString::fromLocal8Bit (argv[++i]);
+          if (key == "--battery")
+            {
+              if (!options.battery.isEmpty () || !valid_battery_id (value))
+                return false;
+              options.battery = value;
+              continue;
+            }
+          if (key == "--charge" && charge_name (value).isEmpty ())
+            return false;
+          if (key == "--profile" && !valid_profile (value))
+            return false;
+          options.value = value;
+        }
+      else if (arg != "--status" && arg != "--help" && arg != "--version")
+        return false;
+      if (!options.action.isEmpty ())
+        return false;
+      options.action = key;
+    }
+  return options.battery.isEmpty () || options.action == "--charge";
+}
 
 void
 diagnose (const QString &message)
@@ -65,26 +102,59 @@ main (int argc, char **argv)
   bind_textdomain_codeset ("openvantage", "UTF-8");
   textdomain ("openvantage");
 
-  const char *option = argc == 2 ? argv[1] : "";
-
-  if (!std::strcmp (option, "--help"))
+  Options options;
+  if (!parse (argc, argv, options) || options.action.isEmpty ())
     {
-      std::fputs (usage, stdout);
-      return 0;
-    }
-  if (!std::strcmp (option, "--version"))
-    {
-      std::puts (PACKAGE_STRING "\n"
-                 "License GPLv3+: GNU GPL version 3 or later.\n"
-                 "This is free software; there is NO WARRANTY.");
-      return 0;
-    }
-  if (std::strcmp (option, "--status"))
-    {
-      std::fputs ("openvantage: expected one option; try --help\n", stderr);
+      diagnose (translate ("Invalid arguments. Try --help."));
       return 2;
+    }
+  if (options.action == "--help")
+    {
+      const auto help = translate (
+        "Usage: openvantage OPTION\n"
+        "  --status                       Show current settings and choices.\n"
+        "  --charge=fast|standard|long-life  Set the battery charging mode.\n"
+        "  --battery=ID                   Select a battery with --charge.\n"
+        "  --profile=NAME                 Select an advertised power profile.\n"
+        "  --help                         Show this help.\n"
+        "  --version                      Show version information.\n\n"
+        "Report bugs at %1.");
+      std::puts (qPrintable (help.arg ("https://github.com/shakthirohanr/openvantage/issues")));
+      return 0;
+    }
+  if (options.action == "--version")
+    {
+      std::puts (PACKAGE_STRING);
+      std::puts (gettext ("Copyright (C) 2026 OpenVantage contributors.\n"
+                          "License GPLv3+: GNU GPL version 3 or later.\n"
+                          "This is free software; there is NO WARRANTY."));
+      return 0;
     }
 
   QCoreApplication app (argc, argv);
-  return show_status (app);
+  if (options.action == "--status")
+    return show_status (app);
+  const bool charging = options.action == "--charge";
+  PowerSource control (charging ? Source::Charging : Source::Profile);
+  QObject::connect (&control, &PowerSource::finished, &app,
+                    [&] (bool success, const QString &message, const QString &device) {
+    if (!success)
+      diagnose (message);
+    else
+      {
+        const auto *setting = control.state ().find (device);
+        const QString key = charging ? "battery." + setting->id + ".charge"
+                                     : QString ("profile.active");
+        std::puts (qPrintable (key + "=" + setting->current));
+        if (!charging)
+          {
+            const auto mode = discover_firmware ("/sys").profile;
+            if (mode == "custom" || mode == "max-power")
+              diagnose (translate ("Firmware is still in %1 mode. Use Fn+Q to leave it.").arg (mode));
+          }
+      }
+    app.exit (success ? 0 : 1);
+  });
+  control.change (options.value, options.battery);
+  return app.exec ();
 }

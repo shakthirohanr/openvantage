@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "bus.h"
+#include "i18n.h"
 
 #include <QDBusConnection>
 #include <QDBusReply>
@@ -36,6 +37,26 @@ get_properties (const QString &service, const QString &path,
                                                 properties_interface, "GetAll");
   request << interface;
   return request;
+}
+
+QString
+request_error (const QDBusMessage &reply)
+{
+  const QString error = reply.errorName ().toLower ();
+  if (error.contains ("cancel"))
+    return translate ("Authorization was canceled.");
+  if (error.contains ("denied") || error.contains ("authoriz")
+      || error.contains ("permission"))
+    return translate ("Permission denied. Check your session permissions.");
+  if (error.endsWith (".noreply") || error.contains ("timeout")
+      || error.contains ("timedout"))
+    return translate ("The request timed out. Check the current setting before trying again.");
+  if (error.endsWith (".unknownmethod") || error.endsWith (".unknowninterface"))
+    return translate ("The installed service does not support this operation.");
+  if (error.endsWith (".unknownobject"))
+    return translate ("The device is no longer available.");
+  return translate ("The service could not complete the request (%1).")
+    .arg (reply.errorName ());
 }
 
 void
