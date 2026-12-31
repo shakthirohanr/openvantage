@@ -175,6 +175,15 @@ private slots:
     QCOMPARE (fake.data.writes.size (), 2);
   }
 
+  void noHelper ()
+  {
+    run ({ "--firmware=custom" }, 1);
+    QVERIFY (error.contains ("helper"));
+    run ({ "--cpu-temperature-limit=90" }, 1);
+    run ({ "--charge=standard" }, 0);
+    QCOMPARE (fake.data.writes, QStringList { "/dev/bat=Standard" });
+  }
+
   void malformedProfile ()
   {
     fake.data.bad_profile = true;

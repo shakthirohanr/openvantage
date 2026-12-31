@@ -1,0 +1,31 @@
+# Building packages
+
+The normal build installs the client. Pass `-DBUILD_TESTING=OFF` to omit the test dependencies.
+Build the source archive with `cmake --build build --target dist`.
+
+## Optional native helper
+
+The helper requires the PolkitQt6-1 development package. It provides
+Custom and Max Power when the driver advertises them. It can change the
+CPU temperature limit in Custom mode. A system administrator must authorize
+each firmware change.
+
+Use a separate build directory and stage the files for packaging.
+
+```sh
+cmake -S . -B build-helper -DBUILD_HELPER=ON -DCMAKE_INSTALL_PREFIX=/usr
+cmake --build build-helper
+ctest --test-dir build-helper --output-on-failure
+DESTDIR="$PWD/build-helper/stage" cmake --install build-helper
+```
+
+Staging does not activate the service. The helper belongs in a native system
+package. Keep its executable, D-Bus activation and policy files, Polkit actions
+and parent directories under root ownership. Configure the final prefix at
+build time because the activation file contains an absolute path. Never run
+the desktop app as root.
+
+The helper uses the kernel's [Gamezone](https://docs.kernel.org/wmi/devices/lenovo-wmi-gamezone.html)
+and [Other Mode](https://docs.kernel.org/wmi/devices/lenovo-wmi-other.html)
+interfaces. A missing or ambiguous driver disables the affected operation.
+No mode or temperature is applied at startup.

@@ -4,6 +4,9 @@
 #include <QStringList>
 #include <QVariantMap>
 
+inline constexpr auto helper_service = "io.github.shakthirohanr.openvantage.Firmware1";
+inline constexpr auto helper_path = "/io/github/shakthirohanr/openvantage/Firmware1";
+
 struct Firmware
 {
   // Paths are only used inside the process doing discovery, never sent over D-Bus.
@@ -18,6 +21,11 @@ struct Firmware
   int maximum = -1;
   int step = -1;
   int default_limit = -1;
+
+  bool allows_mode (const QString &mode) const;
+  bool allows_limit (int degrees) const;
+  QVariantMap capabilities () const;
 };
 
 Firmware discover_firmware (const QString &root);
+Firmware parse_capabilities (const QVariantMap &data);

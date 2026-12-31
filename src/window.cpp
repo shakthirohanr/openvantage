@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "window.h"
+#include "advanced-dialog.h"
 #include "i18n.h"
 
 #include <QApplication>
@@ -207,6 +208,32 @@ PowerWindow::PowerWindow (bool use_tray)
   layout->addLayout (header);
   layout->addWidget (new Panel (charging, true));
   layout->addWidget (new Panel (profile, false));
+  auto *footer = new QHBoxLayout;
+  auto *advanced = new QPushButton (translate ("&Advanced…"));
+  advanced->setObjectName ("advanced");
+  auto *summary = new QLabel;
+  summary->setTextFormat (Qt::PlainText);
+  summary->setWordWrap (true);
+  auto show_firmware = [summary] {
+    const auto state = discover_firmware ("/sys");
+    QStringList values;
+    if (!state.profile.isEmpty ())
+      values << translate ("Firmware: %1").arg (choice_label (state.profile));
+    if (state.limit >= 0)
+      values << translate ("CPU limit: %1 °C").arg (state.limit);
+    summary->setText (values.join ("  ·  "));
+  };
+  connect (&profile, &PowerSource::updated, this, show_firmware);
+  footer->addWidget (summary, 1);
+  footer->addWidget (advanced);
+  layout->addLayout (footer);
+  connect (advanced, &QPushButton::clicked, this, [this, show_firmware] {
+    auto *dialog = new AdvancedDialog (this);
+    dialog->setAttribute (Qt::WA_DeleteOnClose);
+    connect (&profile, &PowerSource::updated, dialog, &AdvancedDialog::refresh);
+    connect (dialog, &QDialog::finished, this, show_firmware);
+    dialog->open ();
+  });
   setMinimumWidth (440);
 
   QDBusConnection::systemBus ().connect (

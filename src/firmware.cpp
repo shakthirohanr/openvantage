@@ -80,3 +80,41 @@ discover_firmware (const QString &root)
   state.default_limit = number (read_line (dir + "default_value"));
   return state;
 }
+
+bool
+Firmware::allows_mode (const QString &mode) const
+{
+  return (mode == "custom" || mode == "max-power")
+         && choices.contains (mode) && choices.contains (profile);
+}
+
+bool
+Firmware::allows_limit (int degrees) const
+{
+  return profile == "custom" && allows_mode ("custom") && minimum > 0
+         && maximum >= minimum && step > 0 && limit >= minimum && limit <= maximum
+         && (limit - minimum) % step == 0
+         && degrees >= minimum && degrees <= maximum && (degrees - minimum) % step == 0;
+}
+
+QVariantMap
+Firmware::capabilities () const
+{
+  return { { "Version", 1 }, { "Profile", profile }, { "Choices", choices },
+           { "Limit", limit }, { "Minimum", minimum }, { "Maximum", maximum },
+           { "Step", step }, { "Default", default_limit } };
+}
+
+Firmware
+parse_capabilities (const QVariantMap &data)
+{
+  Firmware state;
+  state.profile = data.value ("Profile").toString ();
+  state.choices = data.value ("Choices").toStringList ();
+  state.limit = number (data.value ("Limit"));
+  state.minimum = number (data.value ("Minimum"));
+  state.maximum = number (data.value ("Maximum"));
+  state.step = number (data.value ("Step"));
+  state.default_limit = number (data.value ("Default"));
+  return state;
+}

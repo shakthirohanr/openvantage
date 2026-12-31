@@ -1,15 +1,44 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "fake.h"
+#include "advanced-dialog.h"
 #include "window.h"
 
 #include <QApplication>
 #include <QComboBox>
 #include <QLabel>
 #include <QMenu>
+#include <QMessageBox>
+#include <QSpinBox>
+#include <QTimer>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSystemTrayIcon>
 #include <QTest>
+
+class FirmwareDouble : public QObject
+{
+  Q_OBJECT
+  Q_CLASSINFO ("D-Bus Interface", "io.github.shakthirohanr.openvantage.Firmware1")
+
+public:
+  Firmware state;
+  int writes = 0;
+
+public slots:
+  QVariantMap GetCapabilities () { return state.capabilities (); }
+  QVariantMap SetFirmwareProfile (const QString &mode)
+  {
+    ++writes;
+    state.profile = mode;
+    return state.capabilities ();
+  }
+  QVariantMap SetCpuTemperatureLimit (int value)
+  {
+    ++writes;
+    state.limit = value;
+    return state.capabilities ();
+  }
+};
 
 class WindowTest : public QObject
 {
@@ -127,6 +156,80 @@ private slots:
     QTRY_VERIFY (!charge.pending ());
     QCOMPARE (fake.data.writes, QStringList { "/dev/bat=Fast" });
     QCOMPARE (charge.state ().find ("BAT1")->current, "fast");
+  }
+
+  void absentHelper ()
+  {
+    PowerWindow window (false);
+    window.start ();
+    window.findChild<QPushButton *> ("advanced")->click ();
+    auto *info = window.findChild<QLabel *> ("firmwareInfo");
+    QVERIFY (info);
+    QTRY_VERIFY (info->text ().contains ("unavailable"));
+    QVERIFY (!window.findChild<QPushButton *> ("applyLimit")->isVisible ());
+    QVERIFY (fake.data.writes.isEmpty ());
+  }
+
+  void advanced ()
+  {
+    auto bus = QDBusConnection::connectToBus (
+      qEnvironmentVariable ("DBUS_SESSION_BUS_ADDRESS"), "advanced-test");
+    FirmwareDouble helper;
+    helper.state.profile = "balanced";
+    helper.state.choices = { "balanced", "custom" };
+    helper.state.minimum = 85;
+    helper.state.maximum = 100;
+    helper.state.limit = 100;
+    helper.state.step = 3;
+    helper.state.default_limit = 97;
+    QVERIFY (bus.registerService (helper_service));
+    QVERIFY (bus.registerObject (helper_path, &helper, QDBusConnection::ExportAllSlots));
+    AdvancedDialog dialog (nullptr);
+    dialog.show ();
+    auto *custom = dialog.findChild<QPushButton *> ("custom");
+    auto *restore = dialog.findChild<QPushButton *> ("restore");
+    auto *spin = dialog.findChild<QSpinBox *> ();
+    auto *apply = dialog.findChild<QPushButton *> ("applyLimit");
+    QTRY_VERIFY (custom->isEnabled ());
+    QVERIFY (!dialog.findChild<QPushButton *> ("maxPower")->isVisible ());
+    QVERIFY (!spin->isVisible ());
+    QCOMPARE (helper.writes, 0);
+    custom->click ();
+    QTRY_VERIFY (spin->isEnabled ());
+    QCOMPARE (spin->value (), 100);
+    QCOMPARE (spin->minimum (), 85);
+    QCOMPARE (spin->singleStep (), 3);
+    QCOMPARE (helper.writes, 1);
+
+    // Arbitrary typed values must respect the step, and cancel must not write.
+    spin->setValue (90);
+    apply->click ();
+    QCOMPARE (helper.writes, 1);
+    auto answer = [&] (QMessageBox::StandardButton answer) {
+      QTimer::singleShot (0, &dialog, [answer] {
+        auto *box = qobject_cast<QMessageBox *> (QApplication::activeModalWidget ());
+        QVERIFY (box);
+        box->button (answer)->click ();
+      });
+    };
+    spin->setValue (94);
+    answer (QMessageBox::No);
+    apply->click ();
+    QCOMPARE (helper.writes, 1);
+    answer (QMessageBox::Yes);
+    apply->click ();
+    QTRY_VERIFY (apply->isEnabled ());
+    QCOMPARE (helper.state.limit, 94);
+    answer (QMessageBox::Yes);
+    restore->click ();
+    QTRY_VERIFY (apply->isEnabled ());
+    QCOMPARE (helper.state.limit, 97);
+    QCOMPARE (helper.writes, 3);
+    helper.state.default_limit = 87;
+    dialog.refresh ();
+    QTRY_VERIFY (apply->isEnabled ());
+    QVERIFY (!restore->isVisible ());
+    QVERIFY (bus.unregisterService (helper_service));
   }
 
   void trayFallback ()

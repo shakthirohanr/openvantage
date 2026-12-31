@@ -8,18 +8,21 @@ find_package(Intl REQUIRED)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+option(BUILD_HELPER "Build the optional privileged Lenovo firmware service" OFF)
 
 add_library(firmware STATIC src/firmware.cpp src/firmware.h)
 target_compile_features(firmware PUBLIC cxx_std_17)
 target_include_directories(firmware PUBLIC src)
 target_link_libraries(firmware PUBLIC Qt6::Core)
 
-set(core_files src/status.cpp src/status.h src/power.cpp src/power.h
+set(core_files src/advanced.cpp src/advanced.h
+    src/status.cpp src/status.h src/power.cpp src/power.h
     src/upower.cpp src/profiles.cpp src/bus.cpp src/bus.h src/i18n.h)
 add_library(status STATIC ${core_files})
 target_link_libraries(status PUBLIC firmware Qt6::DBus Intl::Intl)
 
-set(ui_files src/window.cpp src/window.h src/tray.cpp)
+set(ui_files src/advanced-dialog.cpp src/advanced-dialog.h
+    src/window.cpp src/window.h src/tray.cpp)
 add_library(desktop STATIC ${ui_files})
 target_link_libraries(desktop PUBLIC status Qt6::Widgets)
 
@@ -30,6 +33,25 @@ target_compile_definitions(openvantage PRIVATE
 target_link_libraries(openvantage PRIVATE desktop)
 set(app_id io.github.shakthirohanr.openvantage)
 install(TARGETS openvantage RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+set(helper_files helper/service.cpp helper/service.h)
+set(auth_files helper/authorization.cpp helper/authorization.h)
+set(helper_id ${app_id}.Firmware1)
+if(BUILD_HELPER)
+    find_package(PolkitQt6-1 REQUIRED)
+    add_library(firmware-service STATIC ${helper_files})
+    target_include_directories(firmware-service PUBLIC helper)
+    target_link_libraries(firmware-service PUBLIC firmware Qt6::DBus)
+    add_executable(openvantage-helper helper/main.cpp ${auth_files})
+    target_link_libraries(openvantage-helper PRIVATE firmware-service PolkitQt6-1::Core)
+    configure_file(helper/${helper_id}.service.in ${helper_id}.service @ONLY)
+    install(TARGETS openvantage-helper RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${helper_id}.service"
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/system-services)
+    install(FILES helper/${helper_id}.conf DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/system.d)
+    install(FILES helper/${app_id}.policy
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/polkit-1/actions)
+endif()
 
 if(BUILD_TESTING)
     find_program(DBUS_RUN_SESSION dbus-run-session REQUIRED)
@@ -42,6 +64,15 @@ if(BUILD_TESTING)
     add_executable(window-test tests/window-test.cpp data/resources.qrc)
     target_link_libraries(window-test PRIVATE desktop fake)
     set(suites status window)
+    if(BUILD_HELPER)
+        add_executable(helper-test tests/helper-test.cpp)
+        target_link_libraries(helper-test PRIVATE firmware-service fake)
+        add_dependencies(helper-test openvantage)
+        add_executable(policy-test tests/policy-test.cpp ${auth_files})
+        target_include_directories(policy-test PRIVATE helper)
+        target_link_libraries(policy-test PRIVATE fake PolkitQt6-1::Core)
+        list(APPEND suites helper policy)
+    endif()
     foreach(test IN LISTS suites)
         add_test(NAME ${test}
             COMMAND "${DBUS_RUN_SESSION}" -- sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/run.sh"
@@ -55,10 +86,12 @@ endif()
 # Package only the source files explicitly listed here.
 set(dist_name "${PROJECT_NAME}-${PROJECT_VERSION}")
 set(dist_files CMakeLists.txt LICENSE README.md
-    src/firmware.cpp src/firmware.h
+    src/firmware.cpp src/firmware.h helper/main.cpp ${helper_files} ${auth_files}
+    helper/${helper_id}.service.in helper/${helper_id}.conf helper/${app_id}.policy
     src/main.cpp ${core_files} ${ui_files}
     data/resources.qrc data/${app_id}.svg
-    tests/run.sh tests/status-test.cpp tests/window-test.cpp tests/fake.cpp tests/fake.h)
+    packaging/README.md
+    tests/run.sh tests/policy-test.cpp tests/helper-test.cpp tests/status-test.cpp tests/window-test.cpp tests/fake.cpp tests/fake.h)
 set(dist_dir "${CMAKE_CURRENT_BINARY_DIR}/dist")
 foreach(file IN LISTS dist_files)
     get_filename_component(dir "${file}" DIRECTORY)

@@ -22,6 +22,7 @@ Use `--tray` to start in the system tray. Use `--status` to read the current
 settings from a terminal. Run `--help` to see all commands.
 
 Charging requires a version of UPower that supports charging strategies.
+The [optional helper](packaging/README.md) enables advanced Lenovo settings.
 Run the app as a regular user.
 
 Only read access has been tested on a Lenovo LOQ 15AHP9 running CachyOS.

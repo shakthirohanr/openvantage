@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "i18n.h"
-#include "firmware.h"
+#include "advanced.h"
 #include "status.h"
 #include "window.h"
 
@@ -29,7 +29,8 @@ parse (int argc, char **argv, Options &options)
       if (arg == "--" && i + 1 == argc)
         break;
       const auto key = arg.section ('=', 0, 0);
-      if (key == "--battery" || key == "--charge" || key == "--profile")
+      if (key == "--battery" || key == "--charge" || key == "--profile"
+          || key == "--firmware" || key == "--cpu-temperature-limit")
         {
           QString value;
           if (arg.contains ('='))
@@ -46,6 +47,11 @@ parse (int argc, char **argv, Options &options)
           if (key == "--charge" && charge_name (value).isEmpty ())
             return false;
           if (key == "--profile" && !valid_profile (value))
+            return false;
+          if (key == "--firmware" && value != "custom" && value != "max-power")
+            return false;
+          if (key == "--cpu-temperature-limit"
+              && (value.toInt () <= 0 || QString::number (value.toInt ()) != value))
             return false;
           options.value = value;
         }
@@ -122,6 +128,8 @@ main (int argc, char **argv)
         "  --charge=fast|standard|long-life  Set the battery charging mode.\n"
         "  --battery=ID                   Select a battery with --charge.\n"
         "  --profile=NAME                 Select an advertised power profile.\n"
+        "  --firmware=custom|max-power     Select a Lenovo mode with the helper.\n"
+        "  --cpu-temperature-limit=N      Set the limit in °C in Custom mode.\n"
         "  --help                         Show this help.\n"
         "  --version                      Show version information.\n\n"
         "Report bugs at %1.");
@@ -161,6 +169,21 @@ main (int argc, char **argv)
   QCoreApplication app (argc, argv);
   if (options.action == "--status")
     return show_status (app);
+  if (options.action == "--firmware" || options.action == "--cpu-temperature-limit")
+    {
+      const bool temperature = options.action == "--cpu-temperature-limit";
+      change_firmware (&app, temperature ? QString () : options.value, options.value.toInt (),
+                       [&] (const FirmwareResult &result) {
+        if (!result.error.isEmpty ())
+          diagnose (result.error);
+        else if (temperature)
+          std::printf ("cpu.temperature-limit=%d\n", result.state.limit);
+        else
+          std::printf ("firmware.profile=%s\n", qPrintable (result.state.profile));
+        app.exit (result.error.isEmpty () ? 0 : 1);
+      });
+      return app.exec ();
+    }
   const bool charging = options.action == "--charge";
   PowerSource control (charging ? Source::Charging : Source::Profile);
   QObject::connect (&control, &PowerSource::finished, &app,
