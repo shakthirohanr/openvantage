@@ -2,8 +2,12 @@
 #include "i18n.h"
 #include "firmware.h"
 #include "status.h"
+#include "window.h"
 
+#include <QApplication>
 #include <QCoreApplication>
+#include <QIcon>
+#include <QStyle>
 #include <clocale>
 #include <cstdio>
 
@@ -45,7 +49,7 @@ parse (int argc, char **argv, Options &options)
             return false;
           options.value = value;
         }
-      else if (arg != "--status" && arg != "--help" && arg != "--version")
+      else if (arg != "--status" && arg != "--tray" && arg != "--help" && arg != "--version")
         return false;
       if (!options.action.isEmpty ())
         return false;
@@ -103,7 +107,7 @@ main (int argc, char **argv)
   textdomain ("openvantage");
 
   Options options;
-  if (!parse (argc, argv, options) || options.action.isEmpty ())
+  if (!parse (argc, argv, options))
     {
       diagnose (translate ("Invalid arguments. Try --help."));
       return 2;
@@ -111,7 +115,9 @@ main (int argc, char **argv)
   if (options.action == "--help")
     {
       const auto help = translate (
-        "Usage: openvantage OPTION\n"
+        "Usage: openvantage [OPTION]\n"
+        "  With no options, open the power settings window.\n"
+        "  --tray                         Start in the system tray if available.\n"
         "  --status                       Show current settings and choices.\n"
         "  --charge=fast|standard|long-life  Set the battery charging mode.\n"
         "  --battery=ID                   Select a battery with --charge.\n"
@@ -129,6 +135,27 @@ main (int argc, char **argv)
                           "License GPLv3+: GNU GPL version 3 or later.\n"
                           "This is free software; there is NO WARRANTY."));
       return 0;
+    }
+
+  if (options.action.isEmpty () || options.action == "--tray")
+    {
+      if (qEnvironmentVariableIsEmpty ("DISPLAY")
+          && qEnvironmentVariableIsEmpty ("WAYLAND_DISPLAY")
+          && qEnvironmentVariableIsEmpty ("QT_QPA_PLATFORM"))
+        {
+          diagnose (translate ("No display is available. Try --status."));
+          return 1;
+        }
+      QApplication app (argc, argv);
+      QApplication::setApplicationDisplayName ("OpenVantage");
+      QApplication::setDesktopFileName ("io.github.shakthirohanr.openvantage");
+      QIcon icon (":/openvantage.svg");
+      if (icon.pixmap (32).isNull ())
+        icon = QIcon::fromTheme ("battery", app.style ()->standardIcon (QStyle::SP_ComputerIcon));
+      QApplication::setWindowIcon (icon);
+      PowerWindow window (options.action == "--tray");
+      window.start ();
+      return app.exec ();
     }
 
   QCoreApplication app (argc, argv);

@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/">
+    <file alias="openvantage.svg">io.github.shakthirohanr.openvantage.svg</file>
+  </qresource>
+</RCC>

@@ -3,9 +3,10 @@ project(openvantage VERSION 0.0.1 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 include(CTest)
-find_package(Qt6 REQUIRED COMPONENTS Core DBus)
+find_package(Qt6 REQUIRED COMPONENTS Core DBus Widgets)
 find_package(Intl REQUIRED)
 set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_library(firmware STATIC src/firmware.cpp src/firmware.h)
@@ -18,11 +19,16 @@ set(core_files src/status.cpp src/status.h src/power.cpp src/power.h
 add_library(status STATIC ${core_files})
 target_link_libraries(status PUBLIC firmware Qt6::DBus Intl::Intl)
 
-add_executable(openvantage src/main.cpp)
+set(ui_files src/window.cpp src/window.h src/tray.cpp)
+add_library(desktop STATIC ${ui_files})
+target_link_libraries(desktop PUBLIC status Qt6::Widgets)
+
+add_executable(openvantage src/main.cpp data/resources.qrc)
 target_compile_definitions(openvantage PRIVATE
     LOCALEDIR="${CMAKE_INSTALL_FULL_LOCALEDIR}"
     PACKAGE_STRING="${PROJECT_NAME} ${PROJECT_VERSION}")
-target_link_libraries(openvantage PRIVATE status)
+target_link_libraries(openvantage PRIVATE desktop)
+set(app_id io.github.shakthirohanr.openvantage)
 install(TARGETS openvantage RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 if(BUILD_TESTING)
@@ -33,7 +39,9 @@ if(BUILD_TESTING)
     add_executable(status-test tests/status-test.cpp)
     target_link_libraries(status-test PRIVATE fake)
     add_dependencies(status-test openvantage)
-    set(suites status)
+    add_executable(window-test tests/window-test.cpp data/resources.qrc)
+    target_link_libraries(window-test PRIVATE desktop fake)
+    set(suites status window)
     foreach(test IN LISTS suites)
         add_test(NAME ${test}
             COMMAND "${DBUS_RUN_SESSION}" -- sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/run.sh"
@@ -48,8 +56,9 @@ endif()
 set(dist_name "${PROJECT_NAME}-${PROJECT_VERSION}")
 set(dist_files CMakeLists.txt LICENSE README.md
     src/firmware.cpp src/firmware.h
-    src/main.cpp ${core_files}
-    tests/run.sh tests/status-test.cpp tests/fake.cpp tests/fake.h)
+    src/main.cpp ${core_files} ${ui_files}
+    data/resources.qrc data/${app_id}.svg
+    tests/run.sh tests/status-test.cpp tests/window-test.cpp tests/fake.cpp tests/fake.h)
 set(dist_dir "${CMAKE_CURRENT_BINARY_DIR}/dist")
 foreach(file IN LISTS dist_files)
     get_filename_component(dir "${file}" DIRECTORY)

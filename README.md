@@ -6,19 +6,20 @@ It checks each change and shows the setting your laptop reports.
 ## Build and run
 
 Install a C++17 compiler, CMake 3.20 or newer, Make or Ninja, and the Qt 6
-Core and D-Bus development packages. Tests also need Qt Test and
+Core, D-Bus and Widgets development packages. Tests also need Qt Test and
 `dbus-run-session`.
 
-Run these commands to build the app, run the tests and show the current settings.
+Run these commands to build the app, run the tests and open the window.
 
 ```sh
 cmake -S . -B build
 cmake --build build
 ctest --test-dir build --output-on-failure
-./build/openvantage --status
+./build/openvantage
 ```
 
-Run `--help` to see all commands.
+Use `--tray` to start in the system tray. Use `--status` to read the current
+settings from a terminal. Run `--help` to see all commands.
 
 Charging requires a version of UPower that supports charging strategies.
 Run the app as a regular user.
