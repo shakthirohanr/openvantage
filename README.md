@@ -9,8 +9,8 @@ The project is independent of Lenovo.
 ## Build and run
 
 Install a C++17 compiler, CMake 3.20 or newer, Make or Ninja, and the Qt 6
-Core and D-Bus development packages. The default build also requires
-`dbus-run-session` for tests.
+Core and D-Bus development packages. Tests also need Qt Test and
+`dbus-run-session`.
 
 Run these commands from the project directory to build OpenVantage and
 show your current settings.
