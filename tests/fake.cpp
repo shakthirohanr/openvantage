@@ -180,3 +180,20 @@ write_file (const QString &path, const QByteArray &text)
   QVERIFY (file.open (QIODevice::WriteOnly));
   QCOMPARE (file.write (text), text.size ());
 }
+
+FirmwareFiles
+write_firmware (const QString &root, const QByteArray &mode, const QByteArray &value)
+{
+  const QString profile = root + "/class/platform-profile/p7/";
+  const QString limit = root + "/class/firmware-attributes/lenovo-wmi-other-0/attributes/cpu_temp/";
+  write_file (profile + "name", "lenovo-wmi-gamezone\n");
+  write_file (profile + "profile", mode + '\n');
+  write_file (profile + "choices", "balanced max-power custom\n");
+  write_file (limit + "type", "integer\n");
+  write_file (limit + "min_value", "85\n");
+  write_file (limit + "max_value", "100\n");
+  write_file (limit + "scalar_increment", "1\n");
+  write_file (limit + "current_value", value);
+  write_file (limit + "default_value", "95\n");
+  return { profile, limit };
+}

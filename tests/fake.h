@@ -44,3 +44,11 @@ private:
 
 bool private_bus ();
 void write_file (const QString &path, const QByteArray &text);
+
+struct FirmwareFiles
+{
+  QString profile;
+  QString limit;
+};
+
+FirmwareFiles write_firmware (const QString &root, const QByteArray &mode, const QByteArray &value);

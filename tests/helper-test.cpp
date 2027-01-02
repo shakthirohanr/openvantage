@@ -105,17 +105,9 @@ private slots:
   {
     sys = std::make_unique<QTemporaryDir> ();
     QVERIFY (sys->isValid ());
-    profile = sys->path () + "/class/platform-profile/p7/";
-    limit = sys->path () + "/class/firmware-attributes/lenovo-wmi-other-0/attributes/cpu_temp/";
-    write_file (profile + "name", "lenovo-wmi-gamezone\n");
-    write_file (profile + "profile", "custom\n");
-    write_file (profile + "choices", "balanced max-power custom\n");
-    write_file (limit + "type", "integer\n");
-    write_file (limit + "min_value", "85\n");
-    write_file (limit + "max_value", "100\n");
-    write_file (limit + "scalar_increment", "1\n");
-    write_file (limit + "current_value", "100\n");
-    write_file (limit + "default_value", "95\n");
+    const auto files = write_firmware (sys->path (), "custom", "100\n");
+    profile = files.profile;
+    limit = files.limit;
 
     prompts = 0;
     allow = true;

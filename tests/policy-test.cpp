@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Run the actual PolkitQt authorization adapter against a private test bus.
-// Neither process in this test can open a firmware attribute for writing.
+// Run the client, helper and PolkitQt adapter on a private bus. Only the
+// authorization authority and the hardware files are simulated.
+#include "advanced.h"
 #include "authorization.h"
 #include "fake.h"
+#include "service.h"
 
 #include <QCoreApplication>
 #include <QDBusArgument>
+#include <QDBusConnectionInterface>
 #include <QDBusMessage>
+#include <QFile>
 #include <QProcess>
+#include <QTemporaryDir>
 #include <QTest>
-
-static constexpr auto action = "io.github.shakthirohanr.openvantage.set-temperature";
 
 class Policy : public QDBusVirtualObject
 {
@@ -58,22 +61,50 @@ private slots:
     Policy policy;
     QVERIFY (bus.registerService ("org.freedesktop.PolicyKit1"));
     QVERIFY (bus.registerVirtualObject ("/org/freedesktop/PolicyKit1/Authority", &policy));
-    for (bool allowed : { false, true })
-      {
-        policy.allow = allowed;
-        policy.checks = 0;
-        QProcess checker;
-        checker.start (QCoreApplication::applicationFilePath (), { "--probe", bus.baseService () });
-        QVERIFY (checker.waitForStarted ());
-        QTRY_COMPARE_WITH_TIMEOUT (checker.state (), QProcess::NotRunning, 5000);
-        const auto diagnostics = checker.readAllStandardError ();
-        QVERIFY2 (checker.exitCode () == (allowed ? 0 : 1), diagnostics.constData ());
-        QCOMPARE (policy.checks, 1);
-        QCOMPARE (policy.kind, "system-bus-name");
-        QCOMPARE (policy.subject, bus.baseService ());
-        QCOMPARE (policy.requested, action);
-        QCOMPARE (policy.flags, 1u);
-      }
+    QTemporaryDir dir;
+    QVERIFY (dir.isValid ());
+    const auto files = write_firmware (dir.path () + "/mock-sys", "max-power", "86");
+    QProcess helper;
+    helper.start (QCoreApplication::applicationFilePath (), { "--probe", dir.path () });
+    QVERIFY (helper.waitForStarted ());
+    QTRY_VERIFY (bus.interface ()->isServiceRegistered (helper_service).value ());
+
+    FirmwareResult result;
+    auto check_action = [&] (const QString &mode, int degrees, const QString &action, bool allowed) {
+      policy.allow = allowed;
+      policy.checks = 0;
+      bool finished = false;
+      QObject context;
+      change_firmware (&context, mode, degrees, [&] (FirmwareResult response) {
+        result = response;
+        finished = true;
+      });
+      QTRY_VERIFY (finished);
+      QCOMPARE (policy.checks, 1);
+      QCOMPARE (policy.kind, "system-bus-name");
+      QCOMPARE (policy.subject, bus.baseService ());
+      QCOMPARE (policy.requested, "io.github.shakthirohanr.openvantage." + action);
+      QCOMPARE (policy.flags, 1u);
+      QCOMPARE (result.error.isEmpty (), allowed);
+    };
+    check_action ("custom", -1, "enter-custom", false);
+    QCOMPARE (result.state.profile, "max-power");
+    QFile value (files.limit + "current_value");
+    QVERIFY (value.open (QIODevice::ReadOnly));
+    QCOMPARE (value.readAll (), "86");
+    check_action ("custom", -1, "enter-custom", true);
+    QCOMPARE (result.state.profile, "custom");
+    QVERIFY (result.reapplied);
+    QVERIFY (value.seek (0));
+    QCOMPARE (value.readAll (), "86\n");
+    check_action ({}, 90, "set-temperature", false);
+    QCOMPARE (result.state.limit, 86);
+    check_action ({}, 90, "set-temperature", true);
+    QCOMPARE (result.state.limit, 90);
+    check_action ("max-power", -1, "set-firmware", true);
+    QCOMPARE (result.state.profile, "max-power");
+    helper.terminate ();
+    QVERIFY (helper.waitForFinished ());
   }
 };
 
@@ -85,9 +116,11 @@ main (int argc, char **argv)
     return 99;
   if (argc == 3 && app.arguments ().at (1) == "--probe")
     {
-      QTimer::singleShot (0, &app, [&] {
-        authorize (app.arguments ().at (2), action, [&] (bool ok) { app.exit (ok ? 0 : 1); });
-      });
+      FirmwareService service (app.arguments ().at (2) + "/mock-sys", authorize);
+      auto bus = QDBusConnection::systemBus ();
+      if (!bus.registerObject (helper_path, &service, QDBusConnection::ExportScriptableSlots)
+          || !bus.registerService (helper_service))
+        return 1;
       return app.exec ();
     }
   PolicyTest test;
