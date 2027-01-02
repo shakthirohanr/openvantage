@@ -129,7 +129,8 @@ main (int argc, char **argv)
         "  --battery=ID                   Select a battery with --charge.\n"
         "  --profile=NAME                 Select an advertised power profile.\n"
         "  --firmware=custom|max-power     Select a Lenovo mode with the helper.\n"
-        "  --cpu-temperature-limit=N      Set the limit in °C in Custom mode.\n"
+        "                                 Entering Custom reapplies a saved non-default CPU limit.\n"
+        "  --cpu-temperature-limit=N      Set or reapply the limit in °C in Custom mode.\n"
         "  --help                         Show this help.\n"
         "  --version                      Show version information.\n\n"
         "Report bugs at %1.");

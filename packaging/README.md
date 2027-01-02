@@ -29,3 +29,9 @@ The helper uses the kernel's [Gamezone](https://docs.kernel.org/wmi/devices/leno
 and [Other Mode](https://docs.kernel.org/wmi/devices/lenovo-wmi-other.html)
 interfaces. A missing or ambiguous driver disables the affected operation.
 No mode or temperature is applied at startup.
+
+Update the client, helper and Polkit policy together. The `EnterCustomMode`
+method takes no arguments. The `io.github.shakthirohanr.openvantage.enter-custom`
+action authorizes the switch and one reapplication of the valid non-default
+CPU limit that the helper reads in Custom mode. Manual temperature changes
+still require the separate `set-temperature` action.

@@ -7,10 +7,14 @@
 
 #include <QDBusConnectionInterface>
 #include <QDBusPendingCallWatcher>
+#include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QTest>
+#include <cerrno>
+#include <cstring>
 
 class OtherHelper : public QObject
 {
@@ -19,17 +23,25 @@ class OtherHelper : public QObject
 public:
   int version = 2;
   int writes = 0;
+  QString profile = "balanced";
 public slots:
   QVariantMap GetCapabilities ()
   {
-    return { { "Version", version }, { "Profile", "balanced" },
-             { "Choices", QStringList { "balanced", "custom" } } };
+    return { { "Version", version }, { "Profile", profile },
+             { "Choices", QStringList { "balanced", "custom", "max-power" } },
+             { "Limit", 86 }, { "Minimum", 85 }, { "Maximum", 100 },
+             { "Default", 100 }, { "Step", 1 } };
   }
-  QVariantMap SetFirmwareProfile (const QString &)
+  QVariantMap SetCpuTemperatureLimit (int)
+  {
+    ++writes;
+    return GetCapabilities (); // Legacy helpers silently ignore equal values.
+  }
+  QVariantMap SetFirmwareProfile (const QString &mode)
   {
     ++writes;
     auto reply = GetCapabilities ();
-    reply["Profile"] = "custom";
+    reply["Profile"] = mode;
     return reply; // Claims success, but GetCapabilities will still say balanced.
   }
 };
@@ -134,15 +146,88 @@ private slots:
     QCOMPARE (discover_firmware (sys->path ()).limit, 90);
     QCOMPARE (action, "io.github.shakthirohanr.openvantage.set-temperature");
     cli ("--cpu-temperature-limit=90", 0, "cpu.temperature-limit=90");
-    QCOMPARE (prompts, 1);
+    QCOMPARE (prompts, 2);
     cli ("--firmware=max-power", 0, "firmware.profile=max-power");
     QCOMPARE (action, "io.github.shakthirohanr.openvantage.set-firmware");
     cli ("--cpu-temperature-limit=92", 1, {});
     cli ("--firmware=balanced", 2, {});
     cli ("--cpu-temperature-limit=88.5", 2, {});
     cli ("--firmware=custom", 0, "firmware.profile=custom");
-    QCOMPARE (prompts, 3);
+    QCOMPARE (prompts, 4);
+    QCOMPARE (action, "io.github.shakthirohanr.openvantage.enter-custom");
+    cli ("--firmware=custom", 0, "firmware.profile=custom");
+    QCOMPARE (prompts, 4);
     QCOMPARE (discover_firmware (sys->path ()).limit, 90);
+  }
+
+  void reenterCustom ()
+  {
+    write_file (profile + "profile", "max-power\n");
+    // The number survives the mode switch even when enforcement does not.
+    // A real write adds the newline, so checking the number alone cannot pass.
+    write_file (limit + "current_value", "86");
+    request ("custom");
+    QTRY_VERIFY (finished);
+    QVERIFY2 (result.error.isEmpty (), qPrintable (result.error));
+    QCOMPARE (result.state.profile, "custom");
+    QCOMPARE (result.state.limit, 86);
+    QVERIFY (result.reapplied);
+    QFile value (limit + "current_value");
+    QVERIFY (value.open (QIODevice::ReadOnly));
+    QCOMPARE (value.readAll (), "86\n");
+    QCOMPARE (prompts, 1);
+    QCOMPARE (action, "io.github.shakthirohanr.openvantage.enter-custom");
+    // A later manual edit must obtain its own temperature authorization.
+    request ({}, 88);
+    QTRY_VERIFY (finished);
+    QCOMPARE (prompts, 2);
+    QCOMPARE (action, "io.github.shakthirohanr.openvantage.set-temperature");
+    QCOMPARE (result.state.limit, 88);
+  }
+
+  void customLimitSettles ()
+  {
+    write_file (profile + "profile", "balanced\n");
+    hold = true;
+    request ("custom");
+    QTRY_COMPARE (prompts, 1);
+    QCOMPARE (action, "io.github.shakthirohanr.openvantage.enter-custom");
+    hold = false;
+    decide (true);
+    // The Custom value may appear after the profile itself changes.
+    QTimer::singleShot (60, this, [this] { write_file (limit + "current_value", "87"); });
+    QTRY_VERIFY (finished);
+    QVERIFY2 (result.error.isEmpty (), qPrintable (result.error));
+    QCOMPARE (result.state.limit, 87);
+    QCOMPARE (prompts, 1);
+    QFile value (limit + "current_value");
+    QVERIFY (value.open (QIODevice::ReadOnly));
+    QCOMPARE (value.readAll (), "87\n");
+  }
+
+  void skipReapply_data ()
+  {
+    QTest::addColumn<QByteArray> ("saved");
+    QTest::newRow ("default") << QByteArray ("95");
+    QTest::newRow ("outside range") << QByteArray ("84");
+    QTest::newRow ("unreadable") << QByteArray ("invalid");
+  }
+
+  void skipReapply ()
+  {
+    QFETCH (QByteArray, saved);
+    write_file (profile + "profile", "balanced\n");
+    write_file (limit + "current_value", saved);
+    request ("custom");
+    QTRY_VERIFY (finished);
+    QVERIFY2 (result.error.isEmpty (), qPrintable (result.error));
+    QCOMPARE (result.state.profile, "custom");
+    QVERIFY (!result.reapplied);
+    QCOMPARE (prompts, 1);
+    QCOMPARE (action, "io.github.shakthirohanr.openvantage.enter-custom");
+    QFile value (limit + "current_value");
+    QVERIFY (value.open (QIODevice::ReadOnly));
+    QCOMPARE (value.readAll (), saved);
   }
 
   void staleReapply ()
@@ -164,6 +249,14 @@ private slots:
     QVERIFY (result.error.contains ("denied"));
     QCOMPARE (discover_firmware (sys->path ()).limit, 100);
     QCOMPARE (prompts, 1);
+  }
+
+  void minimumLimit ()
+  {
+    cli ("--cpu-temperature-limit=85", 0, "cpu.temperature-limit=85");
+    QCOMPARE (discover_firmware (sys->path ()).limit, 85);
+    cli ("--cpu-temperature-limit=85", 0, "cpu.temperature-limit=85");
+    QCOMPARE (prompts, 2);
   }
 
   void delayedLimit ()
@@ -336,11 +429,31 @@ private slots:
     QVERIFY (result.error.contains ("incompatible"));
     QCOMPARE (other.writes, 0);
     other.version = 1;
-    request ("custom");
+    request ("max-power");
     QTRY_VERIFY (finished);
     QVERIFY (result.error.contains ("verified"));
     QCOMPARE (other.writes, 1);
     QCOMPARE (result.state.profile, "balanced");
+  }
+
+  void legacyHelper ()
+  {
+    server.unregisterObject (helper_path);
+    OtherHelper other;
+    other.version = 1;
+    QVERIFY (server.registerObject (helper_path, &other, QDBusConnection::ExportAllSlots));
+    request ("custom");
+    QTRY_VERIFY (finished);
+    QVERIFY (result.error.contains ("Update the OpenVantage firmware helper"));
+    QCOMPARE (result.state.profile, "balanced");
+    QCOMPARE (other.writes, 0);
+    other.profile = "custom";
+    request ({}, 86);
+    QTRY_VERIFY (finished);
+    QCOMPARE (result.state.profile, "custom");
+    QCOMPARE (result.state.limit, 86);
+    QVERIFY (result.error.contains ("Update the OpenVantage firmware helper"));
+    QCOMPARE (other.writes, 0);
   }
 };
 

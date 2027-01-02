@@ -5,6 +5,8 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QDBusContext>
+#include <QDBusMessage>
 #include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
@@ -15,27 +17,77 @@
 #include <QSystemTrayIcon>
 #include <QTest>
 
-class FirmwareDouble : public QObject
+class FirmwareDouble : public QObject, protected QDBusContext
 {
   Q_OBJECT
   Q_CLASSINFO ("D-Bus Interface", "io.github.shakthirohanr.openvantage.Firmware1")
 
 public:
   Firmware state;
+  int reads = 0;
   int writes = 0;
+  int effective_limit = -1;
+  QString limit_error;
+  bool delay_read = false;
+  QDBusMessage delayed;
 
 public slots:
-  QVariantMap GetCapabilities () { return state.capabilities (); }
+  QVariantMap GetCapabilities ()
+  {
+    ++reads;
+    if (delay_read)
+      {
+        delay_read = false;
+        setDelayedReply (true);
+        delayed = message ().createReply (QVariant (state.capabilities ()));
+        return {};
+      }
+    return state.capabilities ();
+  }
   QVariantMap SetFirmwareProfile (const QString &mode)
   {
     ++writes;
     state.profile = mode;
+    effective_limit = -1; // The stored number survives, enforcement does not.
     return state.capabilities ();
+  }
+  QVariantMap EnterCustomMode ()
+  {
+    ++writes;
+    state.profile = "custom";
+    effective_limit = -1;
+    if (!state.has_saved_limit ())
+      return state.capabilities ();
+    auto result = write_limit (state.limit);
+    if (!result.isEmpty ())
+      result.insert ("LimitReapplied", true);
+    return result;
+  }
+  QVariantMap ReapplyCpuTemperatureLimit (int expected)
+  {
+    if (state.profile != "custom" || state.limit != expected)
+      {
+        sendErrorReply (QString (helper_service) + ".Error.Changed", "The saved limit changed.");
+        return {};
+      }
+    return SetCpuTemperatureLimit (expected);
   }
   QVariantMap SetCpuTemperatureLimit (int value)
   {
     ++writes;
-    state.limit = value;
+    return write_limit (value);
+  }
+
+private:
+  QVariantMap write_limit (int value)
+  {
+    if (!limit_error.isEmpty ())
+      {
+        sendErrorReply (QString (helper_service) + ".Error." + limit_error,
+                        limit_error == "WriteFailed" ? "Device or resource busy" : "Change not confirmed.");
+        return {};
+      }
+    state.limit = effective_limit = value;
     return state.capabilities ();
   }
 };
