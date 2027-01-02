@@ -230,6 +230,104 @@ private slots:
     QCOMPARE (value.readAll (), saved);
   }
 
+  void interruptedReapply_data ()
+  {
+    QTest::addColumn<QString> ("interruption");
+    QTest::newRow ("denied") << QString ("denied");
+    QTest::newRow ("new limit before approval") << QString ("limit");
+    QTest::newRow ("left Custom") << QString ("mode");
+    QTest::newRow ("replaced attribute") << QString ("replaced");
+  }
+
+  void interruptedReapply ()
+  {
+    QFETCH (QString, interruption);
+    write_file (profile + "profile", "max-power\n");
+    write_file (limit + "current_value", "86");
+    hold = true;
+    request ("custom");
+    QTRY_COMPARE (prompts, 1);
+    QCOMPARE (action, "io.github.shakthirohanr.openvantage.enter-custom");
+    QCOMPARE (discover_firmware (sys->path ()).profile, "max-power");
+    if (interruption == "limit")
+      write_file (limit + "current_value", "89");
+    decide (interruption != "denied");
+    if (interruption == "mode")
+      write_file (profile + "profile", "max-power\n");
+    if (interruption == "replaced")
+      {
+        QVERIFY (QFile::rename (limit + "current_value", limit + "saved"));
+        write_file (limit + "current_value", "86");
+      }
+    QTRY_VERIFY (finished);
+    QVERIFY (!result.error.isEmpty ());
+    QVERIFY (!result.reapplied);
+    if (interruption == "denied")
+      QVERIFY (result.error.contains ("denied"));
+    QCOMPARE (result.state.profile, interruption == "replaced" ? "custom" : "max-power");
+    QCOMPARE (result.error.contains ("Custom mode is active"), interruption == "replaced");
+    if (result.state.profile == "max-power")
+      QVERIFY (!result.error.contains ("°C"));
+    QFile value (limit + "current_value");
+    QVERIFY (value.open (QIODevice::ReadOnly));
+    QCOMPARE (value.readAll (), interruption == "limit" ? "89" : "86");
+    QCOMPARE (prompts, 1);
+  }
+
+  void exclusiveCustomSwitch ()
+  {
+    write_file (profile + "profile", "balanced\n");
+    write_file (limit + "current_value", "86");
+    hold = true;
+    request ("custom");
+    QTRY_VERIFY (decide);
+    decide (true);
+    auto check_busy = [this] {
+      QDBusPendingCallWatcher second (QDBusConnection::systemBus ().asyncCall (call (94)));
+      QTRY_VERIFY (second.isFinished ());
+      QVERIFY (second.error ().name ().endsWith (".Busy"));
+    };
+    check_busy ();
+    // The newline appears only after the authorized reapply has written.
+    QTRY_COMPARE (QFileInfo (limit + "current_value").size (), 3);
+    check_busy ();
+    write_file (limit + "current_value", "89");
+    QTRY_VERIFY (finished);
+    QVERIFY (result.error.contains ("Custom mode is active"));
+    QVERIFY (!result.reapplied);
+    QCOMPARE (result.state.limit, 89);
+    QCOMPARE (prompts, 1);
+  }
+
+  void customCallerGone ()
+  {
+    write_file (profile + "profile", "max-power\n");
+    write_file (limit + "current_value", "86");
+    hold = true;
+    QProcess client;
+    client.start ("./openvantage", { "--firmware=custom" });
+    QTRY_VERIFY (decide);
+    decide (true);
+    QCOMPARE (discover_firmware (sys->path ()).profile, "custom");
+    client.kill ();
+    QVERIFY (client.waitForFinished ());
+    QTRY_VERIFY (!server.interface ()->isServiceRegistered (sender).value ());
+    // An idempotent direct setter returns immediately once the pending request ends.
+    QElapsedTimer timer;
+    timer.start ();
+    QDBusMessage reply;
+    do
+      {
+        QDBusPendingCallWatcher probe (QDBusConnection::systemBus ().asyncCall (call (86)));
+        QTRY_VERIFY (probe.isFinished ());
+        reply = probe.reply ();
+      }
+    while (reply.errorName ().endsWith (".Busy") && timer.elapsed () < 3000);
+    QCOMPARE (reply.type (), QDBusMessage::ReplyMessage);
+    QCOMPARE (QFileInfo (limit + "current_value").size (), 2);
+    QCOMPARE (prompts, 1);
+  }
+
   void staleReapply ()
   {
     QDBusPendingCallWatcher watcher (QDBusConnection::systemBus ().asyncCall (
@@ -275,6 +373,44 @@ private slots:
     QTRY_VERIFY (finished);
     QVERIFY2 (result.error.isEmpty (), qPrintable (result.error));
     QCOMPARE (result.state.limit, 85);
+    QCOMPARE (prompts, 1);
+  }
+
+  void revertedLimit ()
+  {
+    hold = true;
+    request ({}, 85);
+    QTRY_VERIFY (decide);
+    decide (true);
+    QCOMPARE (discover_firmware (sys->path ()).limit, 85);
+    write_file (limit + "current_value", "100\n");
+    QTRY_VERIFY (finished);
+    QVERIFY (result.error.contains ("85 °C"));
+    QVERIFY (result.error.contains ("100 °C"));
+    QCOMPARE (result.state.limit, 100);
+    QCOMPARE (discover_firmware (sys->path ()).limit, 100);
+    QCOMPARE (prompts, 1);
+  }
+
+  void modeChangedAfterWrite_data ()
+  {
+    QTest::addColumn<QString> ("mode");
+    QTest::newRow ("balanced") << QString ("balanced");
+    QTest::newRow ("max-power") << QString ("max-power");
+  }
+
+  void modeChangedAfterWrite ()
+  {
+    QFETCH (QString, mode);
+    hold = true;
+    request ({}, 85);
+    QTRY_VERIFY (decide);
+    decide (true);
+    write_file (profile + "profile", mode.toUtf8 () + "\n");
+    QTRY_VERIFY (finished);
+    QVERIFY (result.error.contains ("Custom"));
+    QCOMPARE (result.state.profile, mode);
+    QCOMPARE (result.error.contains ("°C"), mode != "max-power");
     QCOMPARE (prompts, 1);
   }
 
@@ -378,6 +514,22 @@ private slots:
     QTRY_VERIFY (finished);
     QVERIFY (!result.error.isEmpty ());
     QCOMPARE (discover_firmware (sys->path ()).limit, 100);
+  }
+
+  void writeError ()
+  {
+    hold = true;
+    request ({}, 85);
+    QTRY_VERIFY (decide);
+    // The value still reads 100, but opening the link for writing must fail.
+    QVERIFY (QFile::rename (limit + "current_value", limit + "saved"));
+    QVERIFY (QFile::link (limit + "saved", limit + "current_value"));
+    decide (true);
+    QTRY_VERIFY (finished);
+    QVERIFY (result.error.contains (QString::fromLocal8Bit (std::strerror (ELOOP))));
+    QVERIFY (!result.error.contains (sys->path ()));
+    QCOMPARE (discover_firmware (sys->path ()).limit, 100);
+    QCOMPARE (prompts, 1);
   }
 
   void replacedDuringVerification ()
