@@ -9,6 +9,14 @@
 enum class Source { Charging, Profile };
 enum class Availability { Available, Unsupported, Unavailable };
 
+struct BatteryHealth
+{
+  double capacity = 0;                 // Percentage of design capacity, not charge level.
+  double full_wh = 0;
+  double design_wh = 0;
+  int cycles = -1;                     // UPower reports -1 when unknown.
+};
+
 struct Setting
 {
   QString id;                         // Battery name, empty for profiles.
@@ -17,6 +25,7 @@ struct Setting
   QStringList choices;
   Availability availability = Availability::Unavailable;
   bool writable = false;
+  BatteryHealth health;
 };
 
 struct Snapshot

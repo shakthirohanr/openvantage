@@ -20,6 +20,7 @@ struct Fixture
   bool performance = false;
   uint mask = 152;
   uint charge = 128;
+  QVariantMap health;
   QString active = "balanced";
   QString degraded;
   QStringList writes;

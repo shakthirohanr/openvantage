@@ -62,7 +62,8 @@ PowerSource::properties_changed (const QString &interface,
     {
       for (const auto *key : { "Type", "IsPresent", "PowerSupply", "IsRechargeable",
                                "NativePath", "ChargeStrategy",
-                               "ChargeStrategiesSupported" })
+                               "ChargeStrategiesSupported", "Capacity", "ChargeCycles",
+                               "EnergyFull", "EnergyFullDesign" })
         if (values.contains (key) || invalidated.contains (key))
           return refresh ();
     }

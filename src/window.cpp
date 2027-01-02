@@ -35,6 +35,21 @@ choice_label (const QString &value)
 namespace
 {
 QString
+health_text (const BatteryHealth &health)
+{
+  QStringList condition, energy;
+  if (health.capacity > 0)
+    condition << translate ("Health %L1%").arg (health.capacity, 0, 'f', 1);
+  if (health.cycles >= 0)
+    condition << translate ("Cycles %L1").arg (health.cycles);
+  if (health.full_wh > 0)
+    energy << translate ("%L1 Wh full").arg (health.full_wh, 0, 'g', 4);
+  if (health.design_wh > 0)
+    energy << translate ("%L1 Wh design").arg (health.design_wh, 0, 'g', 4);
+  return (condition.join (" · ") + '\n' + energy.join (" · ")).trimmed ();
+}
+
+QString
 description (const QString &value)
 {
   if (value == "long-life") return translate ("Prioritizes battery longevity.");
@@ -125,6 +140,13 @@ public:
     selector->setPlaceholderText (translate ("Select a battery"));
     selector->hide ();
     body->addLayout (buttons);
+    if (charging)
+      {
+        health = detail_label ();
+        health->setObjectName ("batteryHealth");
+        health->hide ();
+        body->addWidget (health);
+      }
     show_status (translate ("Reading settings…"));
 
     connect (selector, &QComboBox::activated, this, [this] {
@@ -186,6 +208,11 @@ private:
     identifier->setVisible (ids.size () == 1);
     identifier->setText (ids.size () == 1 ? ids.first () : QString ());
     const auto *setting = state.find (selector->currentText ());
+    if (health)
+      {
+        health->setText (setting && !state.incomplete ? health_text (setting->health) : QString ());
+        health->setVisible (!health->text ().isEmpty ());
+      }
     const auto choices = setting ? setting->choices : QStringList {};
     if (choices != tokens)
       {
@@ -250,6 +277,7 @@ private:
   const bool charging;
   QComboBox *selector = new QComboBox;
   QLabel *identifier = new QLabel;
+  QLabel *health = nullptr;
   QBoxLayout *buttons = new QBoxLayout (QBoxLayout::LeftToRight);
   QStringList tokens;
   QStringList known_ids;

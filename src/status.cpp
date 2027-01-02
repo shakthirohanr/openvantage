@@ -35,6 +35,15 @@ append_status (Report &report, Source source, const Snapshot &state)
       else
         report.lines << key + "charge=" + battery.current
                      << key + "choices=" + battery.choices.join (',');
+      const auto &health = battery.health;
+      if (health.capacity > 0)
+        report.lines << key + "health-percent=" + QString::number (health.capacity);
+      if (health.cycles >= 0)
+        report.lines << key + "cycles=" + QString::number (health.cycles);
+      if (health.full_wh > 0)
+        report.lines << key + "full-wh=" + QString::number (health.full_wh);
+      if (health.design_wh > 0)
+        report.lines << key + "design-wh=" + QString::number (health.design_wh);
     }
 }
 

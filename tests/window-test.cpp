@@ -214,6 +214,31 @@ private slots:
     QCOMPARE (fake.data.writes, QStringList { "/dev/second=Standard" });
   }
 
+  void batteryHealth ()
+  {
+    fake.data.health = { { "Capacity", 86.2 }, { "Percentage", 81.0 }, { "ChargeCycles", 92 },
+                         { "EnergyFull", 51.72 }, { "EnergyFullDesign", 60.0 } };
+    fake.data.two = true;
+    PowerWindow window (false);
+    window.start ();
+    auto *selector = window.findChild<QComboBox *> ("battery");
+    auto *health = window.findChild<QLabel *> ("batteryHealth");
+    QTRY_VERIFY (selector->isVisible ());
+    QVERIFY (!health->isVisible ());
+    selector->setCurrentIndex (0);
+    emit selector->activated (0);
+    QVERIFY (health->isVisible ());
+    for (const auto *value : { "86.2%", "92", "51.72 Wh", "60 Wh" })
+      QVERIFY (health->text ().contains (value));
+    fake.data.health["ChargeCycles"] = 93;
+    fake.notify (upower, "ChargeCycles", 93);
+    QTRY_VERIFY (health->text ().contains ("93"));
+    selector->setCurrentIndex (1);
+    emit selector->activated (1);
+    QVERIFY (!health->isVisible ());
+    QVERIFY (fake.data.writes.isEmpty ());
+  }
+
   void tabOrder ()
   {
     PowerWindow window (false);

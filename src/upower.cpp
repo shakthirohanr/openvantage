@@ -22,6 +22,28 @@ constexpr Strategy strategies[] = {
   { 128, "Long Life", "long-life" }
 };
 
+BatteryHealth
+battery_health (const QVariantMap &properties)
+{
+  const auto measurement = [&properties] (const char *key) {
+    const auto value = properties.value (key);
+    if (value.typeId () != QMetaType::Double)
+      return 0.0;
+    const double number = value.toDouble ();
+    return qIsFinite (number) && number > 0 ? number : 0.0;
+  };
+  BatteryHealth health;
+  const double capacity = measurement ("Capacity");
+  if (capacity <= 100)
+    health.capacity = capacity;
+  health.full_wh = measurement ("EnergyFull");
+  health.design_wh = measurement ("EnergyFullDesign");
+  const auto cycles = properties.value ("ChargeCycles");
+  if (cycles.typeId () == QMetaType::Int && cycles.toInt () >= 0)
+    health.cycles = cycles.toInt ();
+  return health;
+}
+
 // Some UPower versions expose charge information without a usable setter.
 bool
 has_setter (const QString &xml)
@@ -112,6 +134,7 @@ private:
           result.incomplete = true;
           return next ();
         }
+      battery.health = battery_health (p);
       if (!p.contains ("ChargeStrategy"))
         {
           battery.availability = Availability::Unsupported;

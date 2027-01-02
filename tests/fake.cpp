@@ -101,6 +101,8 @@ Fake::handleMessage (const QDBusMessage &m, const QDBusConnection &connection)
           p = { { "Type", ac ? 1u : mouse ? 5u : 2u }, { "PowerSupply", !mouse },
                 { "IsPresent", true }, { "IsRechargeable", true },
                 { "NativePath", second ? "BAT2" : "BAT1" } };
+          if (m.path () == "/dev/bat")
+            p.insert (data.health);
           if (!data.old)
             {
               p.insert ("ChargeStrategy", data.charge);

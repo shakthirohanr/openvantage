@@ -93,6 +93,26 @@ private slots:
     QVERIFY (fake.data.writes.isEmpty ());
   }
 
+  void batteryHealth ()
+  {
+    fake.data.old = true;
+    fake.data.health = { { "Capacity", 86.2 }, { "Percentage", 81.0 },
+                         { "EnergyFull", 51.72 }, { "EnergyFullDesign", 60.0 },
+                         { "ChargeCycles", 0 } };
+    run ({ "--status" }, 0);
+    QVERIFY (output.contains ("battery.BAT1.charge=unsupported"));
+    QVERIFY (output.contains ("battery.BAT1.health-percent=86.2"));
+    QVERIFY (output.contains ("battery.BAT1.cycles=0"));
+    QVERIFY (output.contains ("battery.BAT1.full-wh=51.72"));
+    QVERIFY (output.contains ("battery.BAT1.design-wh=60"));
+    fake.data.health = { { "Capacity", 101.0 }, { "EnergyFull", "51" },
+                         { "EnergyFullDesign", qQNaN () }, { "ChargeCycles", -1 } };
+    run ({ "--status" }, 0);
+    for (const auto *key : { "health-percent=", "cycles=", "full-wh=", "design-wh=" })
+      QVERIFY (!output.contains (key));
+    QVERIFY (fake.data.writes.isEmpty ());
+  }
+
   void unavailable ()
   {
     fake.data.unreadable = true;
