@@ -2,6 +2,7 @@
 #include "status.h"
 
 #include "firmware.h"
+#include "keyboard.h"
 
 void
 append_status (Report &report, Source source, const Snapshot &state)
@@ -45,6 +46,19 @@ append_status (Report &report, Source source, const Snapshot &state)
       if (health.design_wh > 0)
         report.lines << key + "design-wh=" + QString::number (health.design_wh);
     }
+}
+
+void
+read_keyboard (Report &report, const QString &root)
+{
+  const auto light = read_led (root, KeyboardControl::Backlight);
+  const auto lock = read_led (root, KeyboardControl::FnLock);
+  if (light.available ())
+    report.lines << QString ("keyboard.backlight=%1").arg (light.level)
+                 << QString ("keyboard.backlight.max=%1").arg (light.maximum);
+  if (lock.available ())
+    report.lines << QString ("keyboard.fn-lock=%1").arg (lock.level ? "on" : "off");
+  report.readable |= light.available () || lock.available ();
 }
 
 void

@@ -57,6 +57,7 @@ private slots:
   {
     Report sys;
     read_firmware (sys, "/sys");
+    read_keyboard (sys, "/sys");
     run ({ "--status" }, sys.readable ? 0 : 1, true);
     QVERIFY (output.contains ("battery=unavailable"));
     QVERIFY (output.contains ("profile=unavailable"));

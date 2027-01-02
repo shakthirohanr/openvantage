@@ -84,10 +84,11 @@ show_status (QCoreApplication &app)
     append_status (report, Source::Charging, charging.state ());
     append_status (report, Source::Profile, profile.state ());
     read_firmware (report, "/sys");
+    read_keyboard (report, "/sys");
     for (const auto &line : report.lines)
       std::puts (qPrintable (line));
     if (!report.readable)
-      diagnose (translate ("No power settings could be read."));
+      diagnose (translate ("No laptop settings could be read."));
     app.exit (report.readable ? 0 : 1);
   };
   QObject::connect (&charging, &PowerSource::refreshed, &app, [&] {

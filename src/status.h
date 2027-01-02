@@ -11,3 +11,4 @@ struct Report
 
 void append_status (Report &report, Source source, const Snapshot &state);
 void read_firmware (Report &report, const QString &sysfs_root);
+void read_keyboard (Report &report, const QString &sysfs_root);

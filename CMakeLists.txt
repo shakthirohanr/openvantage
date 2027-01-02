@@ -17,6 +17,7 @@ target_include_directories(firmware PUBLIC src)
 target_link_libraries(firmware PUBLIC Qt6::Core)
 
 set(core_files src/advanced.cpp src/advanced.h
+    src/keyboard.cpp src/keyboard.h
     src/status.cpp src/status.h src/power.cpp src/power.h
     src/upower.cpp src/profiles.cpp src/bus.cpp src/bus.h src/i18n.h)
 add_library(status STATIC ${core_files})
@@ -64,7 +65,9 @@ if(BUILD_TESTING)
     add_dependencies(status-test openvantage)
     add_executable(window-test tests/window-test.cpp data/resources.qrc)
     target_link_libraries(window-test PRIVATE desktop fake)
-    set(suites status window)
+    add_executable(keyboard-test tests/keyboard-test.cpp)
+    target_link_libraries(keyboard-test PRIVATE desktop fake)
+    set(suites status window keyboard)
     if(BUILD_HELPER)
         add_executable(helper-test tests/helper-test.cpp)
         target_link_libraries(helper-test PRIVATE firmware-service fake)
@@ -91,7 +94,8 @@ set(dist_files CMakeLists.txt LICENSE README.md
     src/main.cpp ${core_files} ${ui_files}
     data/resources.qrc data/${app_id}.svg
     packaging/README.md
-    tests/run.sh tests/policy-test.cpp tests/helper-test.cpp tests/status-test.cpp tests/window-test.cpp tests/fake.cpp tests/fake.h)
+    tests/run.sh tests/policy-test.cpp tests/helper-test.cpp tests/status-test.cpp tests/window-test.cpp
+    tests/keyboard-test.cpp tests/fake.cpp tests/fake.h)
 set(dist_dir "${CMAKE_CURRENT_BINARY_DIR}/dist")
 foreach(file IN LISTS dist_files)
     get_filename_component(dir "${file}" DIRECTORY)
