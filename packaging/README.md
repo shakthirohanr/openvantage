@@ -4,6 +4,12 @@ The normal build installs the client, launcher, icon, AppStream metadata
 and manual page. Pass `-DBUILD_TESTING=OFF` to omit the test dependencies.
 Build the source archive with `cmake --build build --target dist`.
 
+The build detects libkscreen 6 (`KF6Screen`) for Plasma Wayland display controls.
+This desktop target uses C++20 when libkscreen is present. Pass
+`-DCMAKE_DISABLE_FIND_PACKAGE_KF6Screen=ON` to build without it.
+The [display, keyboard and battery features](hardware.md) work independently
+of the optional firmware helper.
+
 ## Optional native helper
 
 The helper requires the PolkitQt6-1 development package. It provides

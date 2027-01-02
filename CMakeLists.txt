@@ -114,7 +114,7 @@ set(dist_files CMakeLists.txt LICENSE README.md
     helper/${helper_id}.service.in helper/${helper_id}.conf helper/${app_id}.policy
     src/main.cpp ${core_files} ${ui_files}
     data/resources.qrc data/${app_id}.svg data/${app_id}.desktop data/${app_id}.metainfo.xml
-    data/openvantage.1 packaging/README.md
+    data/openvantage.1 packaging/README.md packaging/hardware.md
     tests/run.sh tests/policy-test.cpp tests/helper-test.cpp tests/status-test.cpp tests/window-test.cpp
     tests/display-test.cpp tests/keyboard-test.cpp tests/fake.cpp tests/fake.h)
 set(dist_dir "${CMAKE_CURRENT_BINARY_DIR}/dist")
