@@ -7,11 +7,12 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDBusConnection>
-#include <QFrame>
-#include <QGridLayout>
 #include <QLabel>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScreen>
+#include <QScrollArea>
+#include <QStyle>
 #include <QSystemTrayIcon>
 #include <QVBoxLayout>
 
@@ -44,11 +45,13 @@ description (const QString &value)
   if (value == "performance") return translate ("Prioritizes system performance.");
   return translate ("Current setting: %1").arg (choice_label (value));
 }
+} // namespace
 
 QLabel *
 heading (const QString &text, double scale)
 {
   auto *label = new QLabel (text);
+  label->setWordWrap (true);
   auto font = label->font ();
   font.setBold (true);
   if (font.pointSizeF () > 0)
@@ -57,49 +60,111 @@ heading (const QString &text, double scale)
   return label;
 }
 
-class Panel : public QFrame
+QLabel *
+detail_label (const QString &text)
+{
+  auto *label = new QLabel;
+  label->setTextFormat (Qt::PlainText);
+  label->setWordWrap (true);
+  label->setText (text);
+  return label;
+}
+
+SettingsPanel::SettingsPanel (const QString &title, const QString &status_name)
+{
+  setAutoFillBackground (true);
+  setBackgroundRole (QPalette::Base);
+  setForegroundRole (QPalette::Text);
+  auto *layout = new QVBoxLayout (this);
+  layout->setContentsMargins (18, 14, 18, 14);
+  layout->setSpacing (10);
+  header = new QHBoxLayout;
+  header->addWidget (heading (title), 1);
+  layout->addLayout (header);
+  body = new QVBoxLayout;
+  layout->addLayout (body);
+
+  auto *message = new QHBoxLayout;
+  warning_icon = new QLabel;
+  warning_icon->setAccessibleName (translate ("Warning"));
+  warning_icon->setPixmap (style ()->standardIcon (QStyle::SP_MessageBoxWarning)
+                             .pixmap (fontMetrics ().height ()));
+  warning_icon->hide ();
+  message->addWidget (warning_icon, 0, Qt::AlignTop);
+  status = detail_label ();
+  status->setObjectName (status_name);
+  status->hide ();
+  message->addWidget (status, 1);
+  layout->addLayout (message);
+}
+
+void
+SettingsPanel::show_status (const QString &text, bool warning)
+{
+  warning_icon->setVisible (warning && !text.isEmpty ());
+  status->setText (text);
+  status->setVisible (!text.isEmpty ());
+}
+
+namespace
+{
+class Panel : public SettingsPanel
 {
 public:
   Panel (PowerSource &control, bool battery)
-    : source (control), charging (battery)
+    : SettingsPanel (battery ? translate ("Battery") : translate ("Power profile"),
+                     battery ? "chargeInfo" : "profileInfo"),
+      source (control), charging (battery)
   {
-    setAutoFillBackground (true);
-    setBackgroundRole (QPalette::Base);
-    auto *layout = new QVBoxLayout (this);
-    layout->setContentsMargins (18, 16, 18, 16);
-    layout->setSpacing (12);
-    auto *row = new QHBoxLayout;
-    row->addWidget (heading (battery ? translate ("Charging") : translate ("Power profile"), 1.1));
-    row->addStretch ();
-    row->addWidget (identifier);
-    row->addWidget (selector);
+    // Arrange the choices for the available width, even with large system fonts.
+    setSizePolicy (QSizePolicy::Ignored, QSizePolicy::Preferred);
+    header->addWidget (identifier);
+    header->addWidget (selector);
     selector->setObjectName ("battery");
     selector->setAccessibleName (translate ("Battery"));
     selector->setPlaceholderText (translate ("Select a battery"));
     selector->hide ();
-    layout->addLayout (row);
-    layout->addLayout (buttons);
-    info->setObjectName (battery ? "chargeInfo" : "profileInfo");
-    info->setTextFormat (Qt::PlainText);
-    info->setWordWrap (true);
-    info->setText (translate ("Reading settings…"));
-    layout->addWidget (info);
+    body->addLayout (buttons);
+    show_status (translate ("Reading settings…"));
 
     connect (selector, &QComboBox::activated, this, [this] {
-      feedback.clear ();
+      clear_feedback ();
       render ();
     });
     connect (&source, &PowerSource::updated, this, [this] {
-      feedback.clear ();
+      // A tray failure must survive the automatic refresh when the window opens.
+      if (source.pending ())
+        clear_feedback ();
       render ();
     });
-    connect (&source, &PowerSource::finished, this, [this] (bool, const QString &text) {
-      feedback = text;
+    connect (&source, &PowerSource::finished, this, [this] (bool ok, const QString &text) {
+      feedback = ok ? QString () : text;
       render ();
     });
   }
 
+  void clear_feedback ()
+  {
+    feedback.clear ();
+  }
+
 private:
+  void resizeEvent (QResizeEvent *event) override
+  {
+    SettingsPanel::resizeEvent (event);
+    arrange_choices ();
+  }
+
+  void arrange_choices ()
+  {
+    const auto margins = layout ()->contentsMargins ();
+    int needed = margins.left () + margins.right ();
+    for (int i = 0; i < buttons->count (); ++i)
+      needed += buttons->itemAt (i)->widget ()->sizeHint ().width () + (i ? buttons->spacing () : 0);
+    buttons->setDirection (needed > width () || buttons->count () > 3
+                             ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+  }
+
   void render ()
   {
     const auto &state = source.state ();
@@ -118,6 +183,7 @@ private:
       }
     selector->setVisible (ids.size () > 1);
     selector->setEnabled (!source.pending ());
+    identifier->setVisible (ids.size () == 1);
     identifier->setText (ids.size () == 1 ? ids.first () : QString ());
     const auto *setting = state.find (selector->currentText ());
     const auto choices = setting ? setting->choices : QStringList {};
@@ -130,17 +196,21 @@ private:
             item->widget ()->deleteLater ();
             delete item;
           }
-        int i = 0;
+        // The services can reply in either order. Keep each group immediately
+        // after its selector in the focus chain, even when the selector is hidden.
+        QWidget *previous = selector;
         for (const auto &token : choices)
           {
             auto *button = new QRadioButton (choice_label (token));
             button->setObjectName ((charging ? "charge-" : "profile-") + token);
-            buttons->addWidget (button, i / 3, i % 3);
+            buttons->addWidget (button, 1);
+            setTabOrder (previous, button);
+            previous = button;
             connect (button, &QRadioButton::clicked, this, [this, token] {
               source.change (token, selector->currentText ());
             });
-            ++i;
           }
+        arrange_choices ();
       }
     for (int i = 0; setting && i < buttons->count (); ++i)
       {
@@ -148,17 +218,19 @@ private:
         button->setAutoExclusive (false);
         button->setChecked (tokens.at (i) == setting->current);
         button->setAutoExclusive (true);
+        const bool tab_stop = button->isChecked () || (i == 0 && !tokens.contains (setting->current));
+        button->setFocusPolicy (tab_stop ? Qt::StrongFocus : Qt::ClickFocus);
         button->setEnabled (!source.pending () && !state.incomplete && setting->writable);
       }
 
     QString text;
     if (source.pending ())
       text = translate ("Applying and checking the new setting…");
-    else if (!feedback.isEmpty ())
-      text = feedback;
     else if (state.incomplete || !state.readable ())
       text = charging ? translate ("Battery information is unavailable. Check UPower.")
                       : translate ("No power profile service is available.");
+    else if (!feedback.isEmpty ())
+      text = feedback;
     else if (ids.size () > 1 && !setting)
       text = translate ("Select a battery before changing how it charges.");
     else if (!setting || setting->availability == Availability::Unsupported)
@@ -171,15 +243,14 @@ private:
       text = description (setting->current);
     if (!state.degraded.isEmpty ())
       text += "\n" + translate ("Performance limited: %1").arg (state.degraded);
-    info->setText (text);
+    show_status (text, !feedback.isEmpty () || !state.degraded.isEmpty ());
   }
 
   PowerSource &source;
   const bool charging;
   QComboBox *selector = new QComboBox;
   QLabel *identifier = new QLabel;
-  QLabel *info = new QLabel;
-  QGridLayout *buttons = new QGridLayout;
+  QBoxLayout *buttons = new QBoxLayout (QBoxLayout::LeftToRight);
   QStringList tokens;
   QStringList known_ids;
   QString feedback;
@@ -191,23 +262,26 @@ PowerWindow::PowerWindow (bool use_tray)
   setWindowTitle ("OpenVantage");
   setWindowIcon (QApplication::windowIcon ());
   auto *layout = new QVBoxLayout (this);
-  layout->setContentsMargins (20, 20, 20, 20);
-  layout->setSpacing (14);
+  layout->setContentsMargins (18, 16, 18, 16);
+  layout->setSpacing (12);
   auto *header = new QHBoxLayout;
-  auto *icon = new QLabel;
-  icon->setPixmap (windowIcon ().pixmap (36, 36));
-  header->addWidget (icon);
-  header->addSpacing (4);
-  header->addWidget (heading (translate ("Power settings"), 1.4));
+  header->addWidget (heading (translate ("Laptop settings"), 1.4));
   header->addStretch ();
   auto *reload = new QPushButton (translate ("&Refresh"));
   reload->setObjectName ("refresh");
   reload->setShortcut (QKeySequence::Refresh);
-  connect (reload, &QPushButton::clicked, this, &PowerWindow::refresh);
   header->addWidget (reload);
   layout->addLayout (header);
-  layout->addWidget (new Panel (charging, true));
-  layout->addWidget (new Panel (profile, false));
+
+  auto *battery = new Panel (charging, true);
+  auto *profiles = new Panel (profile, false);
+  layout->addWidget (battery);
+  layout->addWidget (profiles);
+  connect (reload, &QPushButton::clicked, this, [this, battery, profiles] {
+    battery->clear_feedback ();
+    profiles->clear_feedback ();
+    refresh ();
+  });
   auto *footer = new QHBoxLayout;
   auto *advanced = new QPushButton (translate ("&Advanced…"));
   advanced->setObjectName ("advanced");
@@ -268,6 +342,8 @@ PowerWindow::refresh ()
 void
 PowerWindow::show_window ()
 {
+  if (tray)
+    tray->setToolTip ("OpenVantage");
   showNormal ();
   raise ();
   activateWindow ();

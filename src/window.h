@@ -3,10 +3,26 @@
 
 #include "power.h"
 
-#include <QWidget>
+#include <QFrame>
 
+class QHBoxLayout;
+class QLabel;
 class QMenu;
 class QSystemTrayIcon;
+class QVBoxLayout;
+
+class SettingsPanel : public QFrame
+{
+protected:
+  SettingsPanel (const QString &title, const QString &status_name);
+  void show_status (const QString &text, bool warning = false);
+  QHBoxLayout *header;
+  QVBoxLayout *body;
+  QLabel *status;
+
+private:
+  QLabel *warning_icon;
+};
 
 class PowerWindow : public QWidget
 {
@@ -35,5 +51,7 @@ private:
   QMenu *menu = nullptr;
 };
 
+QLabel *heading (const QString &text, double scale = 1.1);
+QLabel *detail_label (const QString &text = {});
 QString choice_label (const QString &value);
 void add_tray_choices (QMenu *menu, PowerSource &source, const QString &title);

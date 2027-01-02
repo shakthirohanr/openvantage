@@ -122,7 +122,7 @@ main (int argc, char **argv)
     {
       const auto help = translate (
         "Usage: openvantage [OPTION]\n"
-        "  With no options, open the power settings window.\n"
+        "  With no options, open the laptop settings window.\n"
         "  --tray                         Start in the system tray if available.\n"
         "  --status                       Show current settings and choices.\n"
         "  --charge=fast|standard|long-life  Set the battery charging mode.\n"

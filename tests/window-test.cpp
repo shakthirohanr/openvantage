@@ -97,6 +97,15 @@ class WindowTest : public QObject
   Q_OBJECT
   Fake fake;
 
+  void only_window (const PowerWindow &window)
+  {
+    QVERIFY (window.isVisible ());
+    QVERIFY (!QApplication::activeModalWidget ());
+    for (auto *widget : QApplication::topLevelWidgets ())
+      if (widget->isVisible ())
+        QCOMPARE (widget, static_cast<const QWidget *> (&window));
+  }
+
 private slots:
   void initTestCase ()
   {
@@ -177,6 +186,43 @@ private slots:
     standard->click ();
     QTRY_VERIFY (standard->isEnabled ());
     QCOMPARE (fake.data.writes, QStringList { "/dev/second=Standard" });
+  }
+
+  void tabOrder ()
+  {
+    PowerWindow window (false);
+    window.start ();
+    QTRY_VERIFY (window.findChild<QRadioButton *> ("charge-long-life"));
+    QTRY_VERIFY (window.findChild<QRadioButton *> ("profile-balanced"));
+    auto *reload = window.findChild<QPushButton *> ("refresh");
+    reload->setFocus ();
+    for (const auto *name : { "charge-long-life", "profile-balanced", "advanced" })
+      {
+        QTest::keyClick (window.focusWidget (), Qt::Key_Tab);
+        QCOMPARE (window.focusWidget ()->objectName (), QString (name));
+      }
+    QVERIFY (fake.data.writes.isEmpty ());
+  }
+
+  void hiddenFailure ()
+  {
+    PowerWindow window (false);
+    window.start ();
+    QTRY_VERIFY (window.findChild<QRadioButton *> ("profile-power-saver"));
+    window.hide ();
+    // Tray actions use the same PowerSource while the main window is hidden.
+    fake.data.behavior = Fixture::Deny;
+    window.findChild<QRadioButton *> ("profile-power-saver")->click ();
+    auto *info = window.findChild<QLabel *> ("profileInfo");
+    QTRY_VERIFY (info->text ().contains ("denied"));
+    QVERIFY (!window.isVisible ());
+    fake.data.degraded = "test reason";
+    QVERIFY (QMetaObject::invokeMethod (&window, "show_window"));
+    QTRY_VERIFY (info->text ().contains ("test reason"));
+    QVERIFY (info->text ().contains ("denied"));
+    only_window (window);
+    window.findChild<QPushButton *> ("refresh")->click ();
+    QTRY_VERIFY (!info->text ().contains ("denied"));
   }
 
   void serviceRestart ()

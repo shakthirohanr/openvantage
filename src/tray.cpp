@@ -48,12 +48,8 @@ PowerWindow::create_tray ()
       connect (source, &PowerSource::updated, this, &PowerWindow::update_menu,
                Qt::QueuedConnection);
       connect (source, &PowerSource::finished, this, [this] (bool ok, const QString &message) {
-        if (!ok && !isVisible ())
-          {
-            showNormal ();
-            raise ();
-            tray->showMessage ("OpenVantage", message, QSystemTrayIcon::Warning);
-          }
+        if (!isVisible ())
+          tray->setToolTip (ok ? QString ("OpenVantage") : "OpenVantage\n" + message);
       });
     }
 
