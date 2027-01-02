@@ -150,6 +150,40 @@ private slots:
     QCOMPARE (screen.state.current, high);
   }
 
+  void lostReply ()
+  {
+    ScreenDouble screen;
+    screen.delay = true;
+    DisplayPanel panel (screen.read, 100);
+    panel.refresh ();
+    preview (panel);
+    QVERIFY (screen.pending);
+    screen.delay = false;
+    QTRY_VERIFY (!panel.active ());
+    QCOMPARE (screen.writes, QList<int> ({ low, high }));
+    screen.pending (true);
+    QVERIFY (!panel.active ());
+    QCOMPARE (screen.writes.size (), 2);
+  }
+
+  void delayedReadback ()
+  {
+    ScreenDouble screen;
+    screen.delay = true;
+    DisplayPanel panel (screen.read);
+    panel.refresh ();
+    preview (panel);
+    screen.state.current = high;
+    screen.pending (true);
+    QVERIFY (panel.active ());
+    screen.delay = false;
+    screen.state.current = low;
+    QTRY_VERIFY (panel.findChild<QPushButton *> ("keepRate")->isVisible ());
+    screen.state.modes.insert (120000, "new-mode");
+    panel.revert ();
+    QCOMPARE (screen.writes, QList<int> ({ low, high }));
+  }
+
   void revertAndHide ()
   {
     ScreenDouble screen;
@@ -162,6 +196,90 @@ private slots:
     panel.hide ();
     QCOMPARE (screen.writes, QList<int> ({ low, high, low, high }));
     QVERIFY (!panel.active ());
+  }
+
+  void staleAndExternalChanges ()
+  {
+    ScreenDouble screen;
+    DisplayPanel panel (screen.read);
+    panel.refresh ();
+    screen.state.panel = "different-panel";
+    preview (panel);
+    QVERIFY (!panel.active ());
+    QVERIFY (screen.writes.isEmpty ());
+    screen.state.modes[low] = "reassigned";
+    preview (panel);
+    QVERIFY (screen.writes.isEmpty ());
+    preview (panel);
+    screen.state.current = 120000;
+    screen.state.modes.insert (120000, "other");
+    panel.revert ();
+    QCOMPARE (screen.writes, QList<int> { low });
+    QCOMPARE (screen.state.current, 120000);
+    QVERIFY (!panel.active ());
+  }
+
+  void unavailable ()
+  {
+    ScreenDouble screen;
+    screen.state.modes.remove (low);
+    DisplayPanel panel (screen.read);
+    panel.refresh ();
+    QVERIFY (!panel.findChild<QPushButton *> ("tryRate")->isVisible ());
+    screen.state = {};
+    panel.refresh ();
+    QVERIFY (panel.isHidden ());
+    QVERIFY (screen.writes.isEmpty ());
+  }
+
+  void failedWrite ()
+  {
+    ScreenDouble screen;
+    DisplayPanel panel (screen.read);
+    panel.refresh ();
+    screen.ignore = true;
+    preview (panel);
+    QVERIFY (!panel.active ());
+    QCOMPARE (screen.writes, QList<int> { low });
+    auto *message = panel.findChild<QLabel *> ("displayInfo");
+    QVERIFY (message->isVisible ());
+    screen.ignore = false;
+    preview (panel);
+    screen.ignore = true;
+    panel.revert ();
+    QVERIFY (message->text ().contains ("Could not confirm"));
+    QCOMPARE (screen.state.current, low);
+  }
+
+  void closeDuringApply ()
+  {
+    ScreenDouble screen;
+    PowerWindow window (false, screen.read);
+    window.start ();
+    window.resize (400, 340);
+    screen.delay = true;
+    preview (window);
+    auto *panel = window.findChild<DisplayPanel *> ();
+    QVERIFY (panel->active ());
+    QVERIFY (!window.close ());
+    screen.delay = false;
+    QVERIFY (screen.pending);
+    screen.pending (true);
+    QCOMPARE (screen.writes, QList<int> ({ low, high }));
+    QVERIFY (!panel->active ());
+  }
+
+  void suspend ()
+  {
+    ScreenDouble screen;
+    PowerWindow window (false, screen.read);
+    window.start ();
+    window.resize (400, 340);
+    preview (window);
+    auto *scroll = window.findChild<QScrollArea *> ();
+    QTRY_COMPARE (scroll->horizontalScrollBar ()->maximum (), 0);
+    QVERIFY (QMetaObject::invokeMethod (&window, "resume", Q_ARG (bool, true)));
+    QCOMPARE (screen.writes, QList<int> ({ low, high }));
   }
 
 #ifdef HAVE_KSCREEN
