@@ -45,6 +45,10 @@ target_compile_definitions(openvantage PRIVATE
 target_link_libraries(openvantage PRIVATE desktop)
 set(app_id io.github.shakthirohanr.openvantage)
 install(TARGETS openvantage RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES data/${app_id}.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES data/${app_id}.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+install(FILES data/${app_id}.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
+install(FILES data/openvantage.1 DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
 
 set(helper_files helper/service.cpp helper/service.h)
 set(auth_files helper/authorization.cpp helper/authorization.h)
@@ -109,8 +113,8 @@ set(dist_files CMakeLists.txt LICENSE README.md
     src/firmware.cpp src/firmware.h helper/main.cpp ${helper_files} ${auth_files}
     helper/${helper_id}.service.in helper/${helper_id}.conf helper/${app_id}.policy
     src/main.cpp ${core_files} ${ui_files}
-    data/resources.qrc data/${app_id}.svg
-    packaging/README.md
+    data/resources.qrc data/${app_id}.svg data/${app_id}.desktop data/${app_id}.metainfo.xml
+    data/openvantage.1 packaging/README.md
     tests/run.sh tests/policy-test.cpp tests/helper-test.cpp tests/status-test.cpp tests/window-test.cpp
     tests/display-test.cpp tests/keyboard-test.cpp tests/fake.cpp tests/fake.h)
 set(dist_dir "${CMAKE_CURRENT_BINARY_DIR}/dist")

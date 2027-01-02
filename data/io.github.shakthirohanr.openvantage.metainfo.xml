@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.shakthirohanr.openvantage</id>
+  <name>OpenVantage</name>
+  <summary>Manage power, display and keyboard settings on Lenovo laptops</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <url type="homepage">https://github.com/shakthirohanr/openvantage</url>
+  <url type="bugtracker">https://github.com/shakthirohanr/openvantage/issues</url>
+  <developer id="io.github.shakthirohanr">
+    <name>OpenVantage contributors</name>
+  </developer>
+  <description>
+    <p>OpenVantage shows the battery charging modes and power profiles
+    available on your laptop. You can select a setting from the window,
+    the system tray or the command line. OpenVantage checks the result
+    after each change.</p>
+    <p>The window also shows battery health and charge cycles. On supported
+    keyboards you can adjust the backlight and toggle Fn Lock. On Plasma
+    Wayland you can try a different refresh rate for the built-in display
+    before keeping it.</p>
+    <p>The available controls depend on your hardware and system services.</p>
+  </description>
+  <launchable type="desktop-id">io.github.shakthirohanr.openvantage.desktop</launchable>
+  <provides><binary>openvantage</binary></provides>
+  <content_rating type="oars-1.1"/>
+</component>

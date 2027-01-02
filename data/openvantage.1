@@ -1,0 +1,97 @@
+.TH OPENVANTAGE 1 "January 2027" "OpenVantage"
+.SH NAME
+openvantage \- inspect and change laptop power, display and keyboard settings
+.SH SYNOPSIS
+.B openvantage
+.RB [ \-\-tray " | " \-\-status " | " \-\-help " | " \-\-version ]
+.br
+.B openvantage
+.RB [ \-\-battery=\fIID\fR ]
+.BI \-\-charge= MODE
+.br
+.B openvantage
+.BI \-\-profile= NAME
+.br
+.B openvantage
+.BI \-\-firmware= MODE
+.br
+.B openvantage
+.BI \-\-cpu\-temperature\-limit= DEGREES
+.SH DESCRIPTION
+With no arguments, OpenVantage opens a settings window.
+Opening the window or refreshing a view reads the current settings.
+OpenVantage checks the reported settings after each change.
+The command line works without a display.
+.SH LAPTOP SETTINGS
+On Plasma Wayland, builds with libkscreen can switch the refresh rate of
+a single active, unmirrored built-in display at its current resolution.
+Select a rate and click Try. Click Keep within 15 seconds to accept it.
+Revert, hiding the window and the timeout request the previous rate
+if the panel and modes still match. If the compositor becomes unavailable,
+check the result in System Settings under Display Configuration.
+.PP
+The Keyboard section supports the backlight and Fn Lock on devices exposed
+by the ideapad_acpi driver. Changes use the active local logind session.
+The display and keyboard controls work without the optional firmware helper.
+.SH OPTIONS
+.TP
+.B \-\-tray
+Start in the system tray if one is available.
+Closing the window then hides it. Choose Quit to exit.
+.TP
+.B \-\-status
+Print settings and supported choices, one key=value pair per line.
+An unavailable item could not be read. An unsupported feature is absent.
+Max Power mode omits the CPU temperature limit and its range.
+When available, status includes battery health as a percentage of design
+capacity, charge cycles, full and design capacity in watt-hours, the keyboard
+backlight level and maximum, and Fn Lock. Display modes require a graphical
+session and are shown only in the window.
+.TP
+.BI \-\-charge= MODE
+Select fast, standard or long-life if UPower offers that mode.
+Long Life does not specify a particular percentage. This command does not
+set charge thresholds.
+.TP
+.BI \-\-battery= ID
+Select the battery reported by \-\-status, for example BAT1.
+This option requires \-\-charge and is required for multiple batteries.
+.TP
+.BI \-\-profile= NAME
+Select a desktop power profile from profile.choices.
+The desktop power profile and the Lenovo firmware mode can differ.
+.TP
+.BI \-\-firmware= MODE
+Select custom or max-power through the optional native helper.
+Only modes advertised by the Lenovo driver are available.
+When switching into Custom, OpenVantage reads the saved CPU limit again
+and reapplies it once if it is valid and differs from the firmware default.
+One Polkit authorization covers both steps. If reapplying the limit fails,
+the command reports an error and leaves the selected mode in place.
+Use Fn+Q to leave an advanced mode if changing the desktop profile does
+not switch the firmware back.
+.TP
+.BI \-\-cpu\-temperature\-limit= DEGREES
+Set an integer CPU temperature limit in degrees Celsius in Custom mode.
+Passing the displayed value writes it again. The firmware may retain the
+number across a mode change without enforcing it.
+Select Show controls under Lenovo firmware in the settings window to check
+the range and step. The setting may reset when the mode changes or the
+computer restarts.
+.TP
+.B \-\-help
+Display usage information.
+.TP
+.B \-\-version
+Display version and license information.
+.SH AUTHORIZATION
+Run the client as a regular user. The system services decide which changes
+are allowed. The optional firmware helper uses Polkit for each change.
+OpenVantage never replays a timed-out request. Check the current value with
+\-\-status before trying again.
+.SH EXIT STATUS
+Zero indicates success, one indicates a runtime failure, and two indicates
+invalid arguments. Status succeeds if at least one source is readable.
+.SH BUGS
+Report the steps to reproduce a problem, the distribution and service
+versions, and sanitized output from \-\-status at https://github.com/shakthirohanr/openvantage/issues.

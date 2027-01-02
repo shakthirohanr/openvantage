@@ -1,6 +1,7 @@
 # Building packages
 
-The normal build installs the client. Pass `-DBUILD_TESTING=OFF` to omit the test dependencies.
+The normal build installs the client, launcher, icon, AppStream metadata
+and manual page. Pass `-DBUILD_TESTING=OFF` to omit the test dependencies.
 Build the source archive with `cmake --build build --target dist`.
 
 ## Optional native helper

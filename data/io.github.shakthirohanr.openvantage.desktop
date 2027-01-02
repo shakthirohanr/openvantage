@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=OpenVantage
+GenericName=Laptop Settings
+Comment=Manage power, display and keyboard settings on Lenovo laptops
+Exec=openvantage
+Icon=io.github.shakthirohanr.openvantage
+Terminal=false
+Categories=Qt;Settings;HardwareSettings;
+Keywords=battery;charge;power;profile;Lenovo;display;refresh rate;keyboard;backlight;Fn Lock;
+Actions=Tray;
+
+[Desktop Action Tray]
+Name=Start in System Tray
+Exec=openvantage --tray
