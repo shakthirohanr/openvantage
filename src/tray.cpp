@@ -89,5 +89,5 @@ PowerWindow::update_menu ()
   add_tray_choices (menu, charging, translate ("Charging"));
   add_tray_choices (menu, profile, translate ("Power profile"));
   menu->addSeparator ();
-  menu->addAction (translate ("Quit"), qApp, &QApplication::quit);
+  menu->addAction (translate ("Quit"), this, &PowerWindow::quit);
 }

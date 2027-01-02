@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "window.h"
+#include "display-panel.h"
 #include "firmware-panel.h"
 #include "keyboard-panel.h"
 #include "i18n.h"
@@ -286,7 +287,7 @@ private:
 };
 } // namespace
 
-PowerWindow::PowerWindow (bool use_tray)
+PowerWindow::PowerWindow (bool use_tray, ReadDisplay read_screen)
 {
   setWindowTitle ("OpenVantage");
   setWindowIcon (QApplication::windowIcon ());
@@ -314,10 +315,12 @@ PowerWindow::PowerWindow (bool use_tray)
   auto *battery = new Panel (charging, true);
   auto *profiles = new Panel (profile, false);
   firmware = new FirmwarePanel;
+  display = new DisplayPanel (std::move (read_screen));
   keyboard = new KeyboardPanel;
   panels->addWidget (battery);
   panels->addWidget (profiles);
   panels->addWidget (firmware);
+  panels->addWidget (display);
   panels->addWidget (keyboard);
   panels->addStretch ();
   settings->setWidget (contents);
@@ -329,6 +332,11 @@ PowerWindow::PowerWindow (bool use_tray)
       settings->ensureWidgetVisible (target, 0, 12);
   };
   connect (firmware, &FirmwarePanel::reveal, this, reveal, Qt::QueuedConnection);
+  connect (display, &DisplayPanel::reveal, this, reveal, Qt::QueuedConnection);
+  connect (display, &DisplayPanel::settled, this, [this] {
+    if (quitting)
+      QApplication::quit ();
+  });
   connect (reload, &QPushButton::clicked, this, [this, battery, profiles] {
     battery->clear_feedback ();
     profiles->clear_feedback ();
@@ -385,7 +393,10 @@ void
 PowerWindow::resume (bool sleeping)
 {
   if (sleeping)
-    firmware->cancel_review ();
+    {
+      firmware->cancel_review ();
+      display->revert ();
+    }
   else
     refresh ();
 }
@@ -397,7 +408,10 @@ PowerWindow::refresh ()
   charging.refresh ();
   profile.refresh ();
   if (isVisible ())
-    keyboard->refresh ();
+    {
+      display->refresh ();
+      keyboard->refresh ();
+    }
 }
 
 void
@@ -419,12 +433,26 @@ PowerWindow::hideEvent (QHideEvent *event)
 }
 
 void
+PowerWindow::quit ()
+{
+  if (!display->active ())
+    return QApplication::quit ();
+  quitting = true;
+  display->revert ();
+}
+
+void
 PowerWindow::closeEvent (QCloseEvent *event)
 {
   if (tray && tray->isVisible () && QSystemTrayIcon::isSystemTrayAvailable ())
     {
       event->ignore ();
       hide ();
+    }
+  else if (display->active ())
+    {
+      event->ignore ();
+      quit ();
     }
   else
     QWidget::closeEvent (event);

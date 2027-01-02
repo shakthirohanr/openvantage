@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "display.h"
+#include "display-panel.h"
 #include "fake.h"
 
+#include <QComboBox>
+#include <QLabel>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QTest>
 #ifdef HAVE_KSCREEN
 #include "kscreen.h"
@@ -15,6 +20,41 @@ namespace
 {
 constexpr int high = 165003;
 constexpr int low = 60000;
+
+struct ScreenDouble
+{
+  PanelModes state { "eDP-2/panel", { 2560, 1440 },
+                     { { low, "slow" }, { high, "fast" } }, high };
+  QList<int> writes;
+  bool ignore = false;
+  bool delay = false;
+  DisplayResult pending;
+  ReadDisplay read = [this] (QObject *, DisplayRead done) {
+    done (state, [this] (int rate, DisplayResult result) {
+      writes << rate;
+      if (!ignore)
+        state.current = rate;
+      if (delay)
+        pending = result;
+      else
+        result (!ignore);
+    });
+  };
+};
+
+void
+preview (QWidget &widget)
+{
+  auto *rates = widget.findChild<QComboBox *> ("refreshRate");
+  auto *apply = widget.findChild<QPushButton *> ("tryRate");
+  QVERIFY (rates && apply);
+  QVERIFY (rates->isVisible ());
+  QCOMPARE (rates->currentText (), "165 Hz");
+  QVERIFY (!apply->isEnabled ());
+  rates->setCurrentIndex (rates->findData (low));
+  QVERIFY (apply->isEnabled ());
+  apply->click ();
+}
 
 #ifdef HAVE_KSCREEN
 KScreen::ModePtr
@@ -76,6 +116,53 @@ class DisplayTest : public QObject
 
 private slots:
   void initTestCase () { QVERIFY (private_bus ()); }
+
+  void keep ()
+  {
+    ScreenDouble screen;
+    DisplayPanel panel (screen.read, 100);
+    panel.refresh ();
+    auto *rates = panel.findChild<QComboBox *> ("refreshRate");
+    QCOMPARE (rates->count (), 2);
+    rates->setCurrentIndex (0);
+    panel.refresh ();
+    QCOMPARE (rates->currentText (), "60 Hz");
+    QVERIFY (screen.writes.isEmpty ());
+    panel.findChild<QPushButton *> ("tryRate")->click ();
+    QCOMPARE (screen.writes, QList<int> { low });
+    QVERIFY (panel.active ());
+    panel.findChild<QPushButton *> ("keepRate")->click ();
+    QVERIFY (!panel.active ());
+    QTest::qWait (150);
+    QCOMPARE (screen.writes, QList<int> { low });
+    QCOMPARE (rates->currentData ().toInt (), low);
+  }
+
+  void timeout ()
+  {
+    ScreenDouble screen;
+    DisplayPanel panel (screen.read, 100);
+    panel.refresh ();
+    preview (panel);
+    QVERIFY (panel.findChild<QPushButton *> ("keepRate")->isVisible ());
+    QTRY_VERIFY (!panel.active ());
+    QCOMPARE (screen.writes, QList<int> ({ low, high }));
+    QCOMPARE (screen.state.current, high);
+  }
+
+  void revertAndHide ()
+  {
+    ScreenDouble screen;
+    DisplayPanel panel (screen.read);
+    panel.refresh ();
+    preview (panel);
+    panel.findChild<QPushButton *> ("revertRate")->click ();
+    QCOMPARE (screen.writes, QList<int> ({ low, high }));
+    preview (panel);
+    panel.hide ();
+    QCOMPARE (screen.writes, QList<int> ({ low, high, low, high }));
+    QVERIFY (!panel.active ());
+  }
 
 #ifdef HAVE_KSCREEN
   void kscreenModes ()

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "display.h"
 #include "power.h"
 
 #include <QFrame>
 
+class DisplayPanel;
 class FirmwarePanel;
 class KeyboardPanel;
 class QHBoxLayout;
@@ -32,7 +34,7 @@ class PowerWindow : public QWidget
   Q_OBJECT
 
 public:
-  explicit PowerWindow (bool use_tray);
+  explicit PowerWindow (bool use_tray, ReadDisplay read_screen = read_display);
   void start ();
 
 protected:
@@ -49,11 +51,14 @@ private slots:
 private:
   void create_tray ();
   void update_menu ();
+  void quit ();
 
   PowerSource charging { Source::Charging };
   PowerSource profile { Source::Profile };
   FirmwarePanel *firmware;
+  DisplayPanel *display;
   KeyboardPanel *keyboard;
+  bool quitting = false;
   QScrollArea *settings;
   int fitted_height = 0;
   QSystemTrayIcon *tray = nullptr;
