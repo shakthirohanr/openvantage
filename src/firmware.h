@@ -23,6 +23,7 @@ struct Firmware
   int default_limit = -1;
 
   bool allows_mode (const QString &mode) const;
+  bool limit_applicable () const;
   bool allows_limit (int degrees) const;
   QVariantMap capabilities () const;
 };

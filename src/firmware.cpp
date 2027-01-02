@@ -89,6 +89,13 @@ Firmware::allows_mode (const QString &mode) const
 }
 
 bool
+Firmware::limit_applicable () const
+{
+  // Max Power can report the saved Custom limit without enforcing it.
+  return profile != "max-power";
+}
+
+bool
 Firmware::allows_limit (int degrees) const
 {
   return profile == "custom" && allows_mode ("custom") && minimum > 0

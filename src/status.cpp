@@ -51,6 +51,8 @@ read_firmware (Report &report, const QString &sysfs_root)
       report.lines << "firmware.profile=" + state.profile
                    << "firmware.choices=" + state.choices.join (',');
     }
+  if (!state.limit_applicable ())
+    return;
   if (state.limit < 0)
     report.lines << (state.limit_present ? "cpu.temperature-limit=unavailable"
                                          : "cpu.temperature-limit=unsupported");

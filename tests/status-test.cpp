@@ -251,6 +251,13 @@ private slots:
     QCOMPARE (lenovo.lines, QStringList ({
       "firmware.profile=balanced", "firmware.choices=balanced,custom",
       "cpu.temperature-limit=100", "cpu.temperature-limit.range=85-100" }));
+
+    write_file (profile + "profile", "max-power\n");
+    write_file (profile + "choices", "balanced custom max-power\n");
+    Report max_power;
+    read_firmware (max_power, sys.path ());
+    QCOMPARE (max_power.lines, QStringList ({
+      "firmware.profile=max-power", "firmware.choices=balanced,custom,max-power" }));
   }
 };
 
