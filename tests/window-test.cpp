@@ -292,6 +292,94 @@ private slots:
     QVERIFY (fake.data.writes.isEmpty ());
   }
 
+  void quietFirmwareRefresh ()
+  {
+    QVERIFY (bus.registerService (helper_service));
+    PowerWindow window (false);
+    window.start ();
+    QTRY_VERIFY (window.findChild<QRadioButton *> ("profile-balanced"));
+    auto *panel = window.findChild<FirmwarePanel *> ();
+    auto *info = panel->findChild<QLabel *> ("firmwareInfo");
+    auto *summary = panel->findChild<QLabel *> ("firmwareSummary");
+    const auto previous = summary->text ();
+    auto *spin = panel->findChild<QSpinBox *> ();
+    auto *apply = panel->findChild<QPushButton *> ("applyLimit");
+    helper.delay_read = true;
+    panel->findChild<QPushButton *> ("advanced")->click ();
+    QTRY_VERIFY (!helper.delay_read);
+    QVERIFY (!info->isVisible ());
+    QCOMPARE (summary->text (), previous);
+    QVERIFY (bus.send (helper.delayed));
+    QTRY_VERIFY (spin->isVisible ());
+    spin->setValue (89);
+    spin->setFocus ();
+    const auto size = window.size ();
+    helper.delay_read = true;
+    fake.notify (profiles, "ActiveProfile", fake.data.active);
+    QTRY_VERIFY (!helper.delay_read);
+    QVERIFY (!info->isVisible ());
+    QVERIFY (spin->isEnabled () && apply->isEnabled ());
+    QCOMPARE (window.focusWidget (), spin);
+    QCOMPARE (window.size (), size);
+    QVERIFY (bus.send (helper.delayed));
+    QTRY_VERIFY (panel->findChildren<QDBusPendingCallWatcher *> ().isEmpty ());
+    QCOMPARE (spin->value (), 89);
+    QCOMPARE (window.focusWidget (), spin);
+    QCOMPARE (window.size (), size);
+    QVERIFY (!info->isVisible ());
+
+    helper.delay_read = true;
+    window.findChild<QPushButton *> ("refresh")->click ();
+    QTRY_VERIFY (!helper.delay_read);
+    QVERIFY (bus.send (helper.delayed));
+    QTRY_VERIFY (panel->findChildren<QDBusPendingCallWatcher *> ().isEmpty ());
+    QCOMPARE (spin->value (), 89);
+    QVERIFY (!info->isVisible ());
+
+    // A burst of notifications needs just one more read, with the latest value.
+    const int reads = helper.reads;
+    helper.delay_read = true;
+    helper.state.limit = 94;
+    panel->refresh ();
+    QTRY_VERIFY (!helper.delay_read);
+    helper.state.limit = 92;
+    panel->refresh ();
+    panel->refresh ();
+    QVERIFY (bus.send (helper.delayed));
+    QTRY_COMPARE (spin->value (), 92);
+    QCOMPARE (helper.reads, reads + 2);
+    QVERIFY (!info->isVisible ());
+    QCOMPARE (helper.writes, 0);
+  }
+
+  void applyDuringRefresh ()
+  {
+    QVERIFY (bus.registerService (helper_service));
+    PowerWindow window (false);
+    window.start ();
+    QTRY_VERIFY (window.findChild<QRadioButton *> ("profile-balanced"));
+    auto *panel = window.findChild<FirmwarePanel *> ();
+    auto *spin = panel->findChild<QSpinBox *> ();
+    auto *current = panel->findChild<QLabel *> ("currentLimit");
+    panel->findChild<QPushButton *> ("advanced")->click ();
+    QTRY_VERIFY (spin->isVisible ());
+    helper.delay_read = true;
+    panel->refresh ();
+    QTRY_VERIFY (!helper.delay_read);
+    spin->setValue (89);
+    auto *apply = panel->findChild<QPushButton *> ("applyLimit");
+    QVERIFY (apply->isEnabled ());
+    apply->click ();
+    QVERIFY (!apply->isEnabled ());
+    QTRY_COMPARE (current->text (), "89 °C");
+    // The read that started before Apply still reports the old limit.
+    QVERIFY (bus.send (helper.delayed));
+    QTRY_VERIFY (panel->findChildren<QDBusPendingCallWatcher *> ().isEmpty ());
+    QCOMPARE (current->text (), "89 °C");
+    QCOMPARE (spin->value (), 89);
+    QCOMPARE (helper.writes, 1);
+  }
+
   void firmwareControls ()
   {
     helper.state.profile = "balanced";
@@ -416,6 +504,172 @@ private slots:
     QCOMPARE (helper.writes, 2);
     QCOMPARE (helper.effective_limit, -1);
     QCOMPARE (helper.state.limit, 85);
+  }
+
+  void failedReapply ()
+  {
+    helper.state.profile = "max-power";
+    helper.state.limit = 86;
+    helper.limit_error = "WriteFailed";
+    QVERIFY (bus.registerService (helper_service));
+    PowerWindow window (false);
+    window.start ();
+    QTRY_VERIFY (window.findChild<QRadioButton *> ("profile-balanced"));
+    window.findChild<QPushButton *> ("advanced")->click ();
+    auto *custom = window.findChild<QPushButton *> ("custom");
+    auto *apply = window.findChild<QPushButton *> ("applyLimit");
+    auto *feedback = window.findChild<QLabel *> ("firmwareInfo");
+    QTRY_VERIFY (custom->isVisible () && custom->isEnabled ());
+    custom->click ();
+    QTRY_VERIFY (apply->isVisible () && apply->isEnabled ());
+    QCOMPARE (helper.state.profile, "custom");
+    QCOMPARE (helper.state.limit, 86);
+    QCOMPARE (helper.effective_limit, -1);
+    QCOMPARE (helper.writes, 1);
+    QVERIFY (feedback->text ().contains ("Custom mode is active"));
+    QVERIFY (feedback->text ().contains ("Device or resource busy"));
+    QCOMPARE (apply->text (), "Reapply limit");
+    helper.limit_error.clear ();
+    apply->click ();
+    QTRY_VERIFY (apply->isEnabled ());
+    QCOMPARE (helper.writes, 2);
+    QCOMPARE (helper.effective_limit, 86);
+    QVERIFY (feedback->isVisible ());
+    QVERIFY (feedback->text ().contains ("Sent the saved limit of 86 °C"));
+    only_window (window);
+  }
+
+  void cancelRestore ()
+  {
+    helper.state.default_limit = 95;
+    QVERIFY (bus.registerService (helper_service));
+    PowerWindow window (false);
+    window.start ();
+    QTRY_VERIFY (window.findChild<QRadioButton *> ("profile-balanced"));
+    auto *toggle = window.findChild<QPushButton *> ("advanced");
+    auto *spin = window.findChild<QSpinBox *> ();
+    auto *confirm = window.findChild<QPushButton *> ("confirmLimit");
+    auto *cancel = window.findChild<QPushButton *> ("cancelLimit");
+    auto review = [&] {
+      QTRY_VERIFY (spin->isVisible () && spin->isEnabled ());
+      spin->setValue (85);
+      window.findChild<QPushButton *> ("restore")->click ();
+      QVERIFY (confirm->isVisible ());
+    };
+    toggle->click ();
+    review ();
+    QTest::keyClick (cancel, Qt::Key_Escape);
+    QTRY_VERIFY (!confirm->isVisible ());
+    QCOMPARE (window.focusWidget (), spin);
+    review ();
+    window.findChild<QPushButton *> ("refresh")->click ();
+    QVERIFY (!confirm->isVisible ());
+    QTRY_COMPARE (spin->value (), 100);
+    review ();
+    toggle->click ();
+    QVERIFY (!confirm->isVisible ());
+    toggle->click ();
+    review ();
+    fake.data.active = "power-saver";
+    fake.notify (profiles, "ActiveProfile", fake.data.active);
+    QTRY_VERIFY (!confirm->isVisible ());
+    review ();
+    window.hide ();
+    window.show ();
+    QVERIFY (!confirm->isVisible ());
+    review ();
+    QVERIFY (QMetaObject::invokeMethod (&window, "resume", Q_ARG (bool, true)));
+    QVERIFY (!confirm->isVisible ());
+    QCOMPARE (helper.writes, 0);
+    QVERIFY (fake.data.writes.isEmpty ());
+  }
+
+  void changedBeforeApply ()
+  {
+    QVERIFY (bus.registerService (helper_service));
+    PowerWindow window (false);
+    window.start ();
+    QTRY_VERIFY (window.findChild<QRadioButton *> ("profile-balanced"));
+    window.findChild<QPushButton *> ("advanced")->click ();
+    auto *spin = window.findChild<QSpinBox *> ();
+    QTRY_VERIFY (spin->isVisible ());
+    spin->setValue (85);
+    helper.state.limit = 95;
+    window.findChild<QPushButton *> ("applyLimit")->click ();
+    QTRY_VERIFY (window.findChild<QLabel *> ("currentLimit")->text ().contains ("95 °C"));
+    QVERIFY (window.findChild<QLabel *> ("firmwareInfo")->text ().contains ("changed"));
+    QCOMPARE (helper.writes, 0);
+    QCOMPARE (spin->value (), 85);
+  }
+
+  void narrowWindow ()
+  {
+    fake.data.performance = true;
+    helper.state.default_limit = 95;
+    QVERIFY (bus.registerService (helper_service));
+    PowerWindow window (false);
+    auto font = QFontDatabase::systemFont (QFontDatabase::FixedFont);
+    font.setPointSize (12);
+    window.setFont (font);
+    window.start ();
+    QTRY_VERIFY (window.findChild<QRadioButton *> ("profile-performance"));
+    QTRY_VERIFY (window.findChild<QRadioButton *> ("charge-fast"));
+    window.resize (400, 330);
+    window.findChild<QPushButton *> ("advanced")->click ();
+    auto *view = window.findChild<QScrollArea *> ();
+    auto *spin = window.findChild<QSpinBox *> ();
+    auto *apply = window.findChild<QPushButton *> ("applyLimit");
+    QTRY_VERIFY (spin->isVisible ());
+    QTRY_VERIFY (view->verticalScrollBar ()->maximum () > 0);
+    QTRY_VERIFY (apply->height () >= apply->minimumSizeHint ().height ());
+    QCOMPARE (view->horizontalScrollBar ()->maximum (), 0);
+    window.findChild<QPushButton *> ("restore")->click ();
+    auto *confirm = window.findChild<QPushButton *> ("confirmLimit");
+    auto *question = window.findChild<QLabel *> ("limitQuestion");
+    auto in_view = [view] (QWidget *widget) {
+      const auto pos = widget->mapTo (view->viewport (), QPoint ());
+      return view->viewport ()->rect ().contains (QRect (pos, widget->size ()));
+    };
+    QTRY_VERIFY (in_view (confirm) && in_view (question));
+    QCOMPARE (view->horizontalScrollBar ()->maximum (), 0);
+    only_window (window);
+    QCOMPARE (helper.writes, 0);
+  }
+
+  void failedLimit ()
+  {
+    QVERIFY (bus.registerService (helper_service));
+    PowerWindow window (false);
+    window.start ();
+    QTRY_VERIFY (window.findChild<QRadioButton *> ("profile-balanced"));
+    window.findChild<QPushButton *> ("advanced")->click ();
+    auto *spin = window.findChild<QSpinBox *> ();
+    auto *apply = window.findChild<QPushButton *> ("applyLimit");
+    auto *feedback = window.findChild<QLabel *> ("firmwareInfo");
+    QTRY_VERIFY (spin->isVisible () && spin->isEnabled ());
+    spin->setValue (85);
+    helper.limit_error = "Mismatch";
+    apply->click ();
+    QTRY_VERIFY (apply->isEnabled ());
+    QCOMPARE (helper.writes, 1);
+    QCOMPARE (spin->value (), 85);
+    QVERIFY (feedback->text ().contains ("85 °C"));
+    QVERIFY (feedback->text ().contains ("100 °C"));
+    const auto mismatch = feedback->text ();
+    helper.limit_error = "WriteFailed";
+    apply->click ();
+    QTRY_VERIFY (apply->isEnabled ());
+    QCOMPARE (helper.writes, 2);
+    QVERIFY (feedback->text () != mismatch);
+    QVERIFY (feedback->text ().contains ("write"));
+    QVERIFY (feedback->text ().contains ("Device or resource busy"));
+    QVERIFY (feedback->text ().contains ("85 °C"));
+    QVERIFY (feedback->text ().contains ("100 °C"));
+    QCOMPARE (spin->value (), 85);
+    window.findChild<QPushButton *> ("refresh")->click ();
+    QTRY_COMPARE (spin->value (), 100);
+    QCOMPARE (helper.writes, 2);
+    only_window (window);
   }
 
   void trayFallback ()

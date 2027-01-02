@@ -109,8 +109,10 @@ Fake::handleMessage (const QDBusMessage &m, const QDBusConnection &connection)
         }
       else
         {
-          const QList<QVariantMap> list = { { { "Profile", "power-saver" } },
-                                            { { "Profile", "balanced" } } };
+          QList<QVariantMap> list = { { { "Profile", "power-saver" } },
+                                      { { "Profile", "balanced" } } };
+          if (data.performance)
+            list.append (QVariantMap { { "Profile", "performance" } });
           p = { { "ActiveProfile", data.active },
                 { "PerformanceDegraded", data.degraded },
                 { "Profiles", QVariant::fromValue (list) } };

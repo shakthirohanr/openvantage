@@ -17,6 +17,7 @@ struct Fixture
   bool setter = true;
   bool duplicate = false;
   bool bad_profile = false;
+  bool performance = false;
   uint mask = 152;
   uint charge = 128;
   QString active = "balanced";
