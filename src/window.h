@@ -6,6 +6,7 @@
 #include <QFrame>
 
 class FirmwarePanel;
+class KeyboardPanel;
 class QHBoxLayout;
 class QLabel;
 class QMenu;
@@ -52,6 +53,7 @@ private:
   PowerSource charging { Source::Charging };
   PowerSource profile { Source::Profile };
   FirmwarePanel *firmware;
+  KeyboardPanel *keyboard;
   QScrollArea *settings;
   int fitted_height = 0;
   QSystemTrayIcon *tray = nullptr;

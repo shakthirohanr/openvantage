@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "window.h"
 #include "firmware-panel.h"
+#include "keyboard-panel.h"
 #include "i18n.h"
 
 #include <QApplication>
@@ -313,9 +314,11 @@ PowerWindow::PowerWindow (bool use_tray)
   auto *battery = new Panel (charging, true);
   auto *profiles = new Panel (profile, false);
   firmware = new FirmwarePanel;
+  keyboard = new KeyboardPanel;
   panels->addWidget (battery);
   panels->addWidget (profiles);
   panels->addWidget (firmware);
+  panels->addWidget (keyboard);
   panels->addStretch ();
   settings->setWidget (contents);
   contents->installEventFilter (this);
@@ -393,6 +396,8 @@ PowerWindow::refresh ()
   firmware->cancel_review ();
   charging.refresh ();
   profile.refresh ();
+  if (isVisible ())
+    keyboard->refresh ();
 }
 
 void

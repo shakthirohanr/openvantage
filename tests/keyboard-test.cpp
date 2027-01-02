@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "fake.h"
-#include "keyboard.h"
+#include "keyboard-panel.h"
 #include "status.h"
 
+#include <QCheckBox>
+#include <QComboBox>
 #include <QDBusContext>
 #include <QFile>
+#include <QLabel>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -96,6 +99,112 @@ private slots:
     read_keyboard (report, session.root);
     QCOMPARE (report.lines, QStringList ({ "keyboard.backlight=0", "keyboard.backlight.max=2",
                                            "keyboard.fn-lock=on" }));
+    QVERIFY (session.writes.isEmpty ());
+  }
+
+  void supportedControls ()
+  {
+    KeyboardPanel panel (session.root);
+    panel.refresh ();
+    auto *levels = panel.findChild<QComboBox *> ("keyboardBacklight");
+    auto *fn = panel.findChild<QCheckBox *> ("fnLock");
+    QTRY_VERIFY (levels->isEnabled () && fn->isEnabled ());
+    QCOMPARE (levels->count (), 3);
+    QCOMPARE (levels->currentText (), "Off");
+    QVERIFY (fn->isChecked ());
+    levels->setCurrentIndex (2);
+    QVERIFY (session.writes.isEmpty ());
+    emit levels->activated (2);
+    QVERIFY (!fn->isEnabled ());
+    QTRY_VERIFY (levels->isEnabled ());
+    QCOMPARE (levels->currentText (), "High");
+    fn->click ();
+    QTRY_VERIFY (fn->isEnabled ());
+    QVERIFY (!fn->isChecked ());
+    QCOMPARE (session.writes, QStringList ({ "leds/platform::kbd_backlight=2", "leds/platform::fnlock=0" }));
+    write_file (backlight + "brightness", "1\n");
+    panel.refresh ();
+    QCOMPARE (levels->currentText (), "Low");
+    QCOMPARE (session.writes.size (), 2);
+  }
+
+  void unavailableOrUnexpected ()
+  {
+    KeyboardPanel panel (session.root);
+    write_file (lock + "max_brightness", "2\n");
+    write_file (backlight + "trigger", "none [ideapad-auto]\n");
+    panel.refresh ();
+    QVERIFY (panel.isHidden ());
+    write_file (backlight + "trigger", "[none]\n");
+    write_file (backlight + "max_brightness", "1\n");
+    panel.refresh ();
+    auto *levels = panel.findChild<QComboBox *> ("keyboardBacklight");
+    QTRY_VERIFY (levels->isEnabled ());
+    QCOMPARE (levels->count (), 2);
+    QCOMPARE (levels->itemText (1), "On");
+    QVERIFY (!panel.findChild<QCheckBox *> ("fnLock")->isVisible ());
+    emit levels->activated (2);
+    emit levels->activated (-1);
+    emit levels->activated (0);
+    QVERIFY (session.writes.isEmpty ());
+    write_file (backlight + "brightness", "2\n");
+    panel.refresh ();
+    QVERIFY (panel.isHidden ());
+    write_file (backlight + "brightness", "x\n");
+    QVERIFY (!read_led (session.root, KeyboardControl::Backlight).available ());
+    write_file (backlight + "brightness", "0\n");
+    QVERIFY (QFile::remove (backlight + "device/driver"));
+    QVERIFY (QFile::link (session.root, backlight + "device/driver"));
+    QVERIFY (!read_led (session.root, KeyboardControl::Backlight).available ());
+    QVERIFY (session.writes.isEmpty ());
+  }
+
+  void stale ()
+  {
+    KeyboardPanel panel (session.root);
+    panel.refresh ();
+    auto *levels = panel.findChild<QComboBox *> ("keyboardBacklight");
+    QTRY_VERIFY (levels->isEnabled ());
+    write_file (backlight + "brightness", "1\n");
+    emit levels->activated (2);
+    QCOMPARE (levels->currentIndex (), 1);
+    QVERIFY (panel.findChild<QLabel *> ("keyboardInfo")->text ().contains ("changed"));
+    QVERIFY (QFile::remove (backlight + "max_brightness"));
+    emit levels->activated (0);
+    QVERIFY (!levels->isVisible ());
+    QVERIFY (session.writes.isEmpty ());
+  }
+
+  void deniedAndIgnored ()
+  {
+    KeyboardPanel panel (session.root);
+    session.deny = true;
+    panel.refresh ();
+    auto *fn = panel.findChild<QCheckBox *> ("fnLock");
+    auto *info = panel.findChild<QLabel *> ("keyboardInfo");
+    QTRY_VERIFY (fn->isEnabled ());
+    fn->click ();
+    QTRY_VERIFY (fn->isEnabled ());
+    QVERIFY (info->text ().contains ("denied"));
+    QVERIFY (fn->isChecked ());
+    session.deny = false;
+    session.ignore = true;
+    fn->click ();
+    QTRY_VERIFY (fn->isEnabled ());
+    QVERIFY (info->text ().contains ("did not confirm"));
+    QVERIFY (fn->isChecked ());
+    QCOMPARE (session.writes.size (), 2);
+  }
+
+  void inactive ()
+  {
+    session.active = false;
+    KeyboardPanel panel (session.root);
+    panel.refresh ();
+    QTRY_VERIFY (panel.findChild<QLabel *> ("keyboardInfo")->isVisible ());
+    auto *levels = panel.findChild<QComboBox *> ("keyboardBacklight");
+    QVERIFY (!levels->isEnabled ());
+    emit levels->activated (2);
     QVERIFY (session.writes.isEmpty ());
   }
 };
