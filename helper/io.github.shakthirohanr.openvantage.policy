@@ -12,6 +12,15 @@
       <allow_active>auth_admin</allow_active>
     </defaults>
   </action>
+  <action id="io.github.shakthirohanr.openvantage.enter-custom">
+    <description>Switch to Custom mode and reapply its saved CPU limit</description>
+    <message>Administrator authentication is required to enter Lenovo Custom mode and reapply its saved CPU temperature limit if available.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
   <action id="io.github.shakthirohanr.openvantage.set-temperature">
     <description>Change the CPU temperature limit</description>
     <message>Administrator authentication is required to change the CPU temperature limit.</message>

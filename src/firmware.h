@@ -25,6 +25,7 @@ struct Firmware
   bool allows_mode (const QString &mode) const;
   bool limit_applicable () const;
   bool allows_limit (int degrees) const;
+  bool has_saved_limit () const;
   QVariantMap capabilities () const;
 };
 

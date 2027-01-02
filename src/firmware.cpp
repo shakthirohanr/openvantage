@@ -104,6 +104,12 @@ Firmware::allows_limit (int degrees) const
          && degrees >= minimum && degrees <= maximum && (degrees - minimum) % step == 0;
 }
 
+bool
+Firmware::has_saved_limit () const
+{
+  return limit != default_limit && allows_limit (limit);
+}
+
 QVariantMap
 Firmware::capabilities () const
 {

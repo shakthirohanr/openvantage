@@ -71,10 +71,10 @@ class HelperTest : public QObject
     QCOMPARE (process.readAllStandardOutput ().trimmed (), output);
   }
 
-  QDBusMessage call (int value)
+  QDBusMessage call (int value, const QString &method = "SetCpuTemperatureLimit")
   {
     auto message = QDBusMessage::createMethodCall (
-      helper_service, helper_path, helper_service, "SetCpuTemperatureLimit");
+      helper_service, helper_path, helper_service, method);
     message << value;
     message.setInteractiveAuthorizationAllowed (true);
     return message;
@@ -145,6 +145,16 @@ private slots:
     QCOMPARE (discover_firmware (sys->path ()).limit, 90);
   }
 
+  void staleReapply ()
+  {
+    QDBusPendingCallWatcher watcher (QDBusConnection::systemBus ().asyncCall (
+      call (86, "ReapplyCpuTemperatureLimit")));
+    QTRY_VERIFY (watcher.isFinished ());
+    QVERIFY (watcher.error ().name ().endsWith (".Changed"));
+    QCOMPARE (prompts, 0);
+    QCOMPARE (discover_firmware (sys->path ()).limit, 100);
+  }
+
   void denied ()
   {
     allow = false;
@@ -153,6 +163,25 @@ private slots:
     QCOMPARE (sender, QDBusConnection::systemBus ().baseService ());
     QVERIFY (result.error.contains ("denied"));
     QCOMPARE (discover_firmware (sys->path ()).limit, 100);
+    QCOMPARE (prompts, 1);
+  }
+
+  void delayedLimit ()
+  {
+    hold = true;
+    request ({}, 85);
+    QTRY_VERIFY (decide);
+    decide (true);
+    QCOMPARE (discover_firmware (sys->path ()).limit, 85);
+    // Simulate a driver which exposes its previous value until the update settles.
+    write_file (limit + "current_value", "100\n");
+    QTimer::singleShot (60, this, [this] { write_file (limit + "current_value", "85\n"); });
+    QDBusPendingCallWatcher second (QDBusConnection::systemBus ().asyncCall (call (90)));
+    QTRY_VERIFY (second.isFinished ());
+    QVERIFY (second.error ().name ().endsWith (".Busy"));
+    QTRY_VERIFY (finished);
+    QVERIFY2 (result.error.isEmpty (), qPrintable (result.error));
+    QCOMPARE (result.state.limit, 85);
     QCOMPARE (prompts, 1);
   }
 
@@ -178,6 +207,42 @@ private slots:
     reject (90);
     QCOMPARE (prompts, 0);
     QCOMPARE (discover_firmware (sys->path ()).limit, 100);
+  }
+
+  void customAuthorizationScope ()
+  {
+    write_file (profile + "profile", "max-power\n");
+    write_file (limit + "current_value", "86");
+    const auto bus = QDBusConnection::systemBus ();
+    auto custom = QDBusMessage::createMethodCall (
+      helper_service, helper_path, helper_service, "EnterCustomMode");
+    QDBusPendingCallWatcher silent (bus.asyncCall (custom));
+    QTRY_VERIFY (silent.isFinished ());
+    QCOMPARE (silent.error ().type (), QDBusError::AccessDenied);
+
+    // Even an interactive caller cannot supply a temperature to this method.
+    custom.setInteractiveAuthorizationAllowed (true);
+    custom << 90;
+    QDBusPendingCallWatcher arbitrary (bus.asyncCall (custom));
+    QTRY_VERIFY (arbitrary.isFinished ());
+    QVERIFY (arbitrary.isError ());
+    QCOMPARE (prompts, 0);
+    QCOMPARE (discover_firmware (sys->path ()).profile, "max-power");
+
+    // Existing permission to switch modes alone must not authorize a limit write.
+    auto legacy = QDBusMessage::createMethodCall (
+      helper_service, helper_path, helper_service, "SetFirmwareProfile");
+    legacy.setInteractiveAuthorizationAllowed (true);
+    legacy << QString ("custom");
+    QDBusPendingCallWatcher switch_only (bus.asyncCall (legacy));
+    QTRY_VERIFY (switch_only.isFinished ());
+    QVERIFY (!switch_only.isError ());
+    QCOMPARE (prompts, 1);
+    QCOMPARE (action, "io.github.shakthirohanr.openvantage.set-firmware");
+    QCOMPARE (discover_firmware (sys->path ()).profile, "custom");
+    QFile value (limit + "current_value");
+    QVERIFY (value.open (QIODevice::ReadOnly));
+    QCOMPARE (value.readAll (), "86");
   }
 
   void ambiguousHardware ()
@@ -220,6 +285,20 @@ private slots:
     QTRY_VERIFY (finished);
     QVERIFY (!result.error.isEmpty ());
     QCOMPARE (discover_firmware (sys->path ()).limit, 100);
+  }
+
+  void replacedDuringVerification ()
+  {
+    hold = true;
+    request ({}, 85);
+    QTRY_VERIFY (decide);
+    decide (true);
+    // An identical reading on a different attribute cannot verify our write.
+    QVERIFY (QFile::rename (limit + "current_value", limit + "saved"));
+    write_file (limit + "current_value", "85\n");
+    QTRY_VERIFY (finished);
+    QVERIFY (result.error.contains ("changed"));
+    QCOMPARE (prompts, 1);
   }
 
   void changedRange ()
