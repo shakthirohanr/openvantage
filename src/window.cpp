@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "window.h"
-#include "advanced-dialog.h"
+#include "firmware-panel.h"
 #include "i18n.h"
 
 #include <QApplication>
@@ -273,48 +273,73 @@ PowerWindow::PowerWindow (bool use_tray)
   header->addWidget (reload);
   layout->addLayout (header);
 
+  settings = new QScrollArea;
+  settings->setFrameShape (QFrame::NoFrame);
+  settings->setWidgetResizable (true);
+  settings->setFocusPolicy (Qt::NoFocus);
+  settings->setBackgroundRole (QPalette::Window);
+  auto *contents = new QWidget;
+  auto *panels = new QVBoxLayout (contents);
+  panels->setContentsMargins (0, 0, 0, 0);
+  panels->setSpacing (12);
   auto *battery = new Panel (charging, true);
   auto *profiles = new Panel (profile, false);
-  layout->addWidget (battery);
-  layout->addWidget (profiles);
+  firmware = new FirmwarePanel;
+  panels->addWidget (battery);
+  panels->addWidget (profiles);
+  panels->addWidget (firmware);
+  panels->addStretch ();
+  settings->setWidget (contents);
+  contents->installEventFilter (this);
+  layout->addWidget (settings);
+
+  const auto reveal = [this] (QWidget *target) {
+    if (target->isVisible ())
+      settings->ensureWidgetVisible (target, 0, 12);
+  };
+  connect (firmware, &FirmwarePanel::reveal, this, reveal, Qt::QueuedConnection);
   connect (reload, &QPushButton::clicked, this, [this, battery, profiles] {
     battery->clear_feedback ();
     profiles->clear_feedback ();
+    firmware->clear_feedback ();
     refresh ();
   });
-  auto *footer = new QHBoxLayout;
-  auto *advanced = new QPushButton (translate ("&Advanced…"));
-  advanced->setObjectName ("advanced");
-  auto *summary = new QLabel;
-  summary->setTextFormat (Qt::PlainText);
-  summary->setWordWrap (true);
-  auto show_firmware = [summary] {
-    const auto state = discover_firmware ("/sys");
-    QStringList values;
-    if (!state.profile.isEmpty ())
-      values << translate ("Firmware: %1").arg (choice_label (state.profile));
-    if (state.limit >= 0)
-      values << translate ("CPU limit: %1 °C").arg (state.limit);
-    summary->setText (values.join ("  ·  "));
-  };
-  connect (&profile, &PowerSource::updated, this, show_firmware);
-  footer->addWidget (summary, 1);
-  footer->addWidget (advanced);
-  layout->addLayout (footer);
-  connect (advanced, &QPushButton::clicked, this, [this, show_firmware] {
-    auto *dialog = new AdvancedDialog (this);
-    dialog->setAttribute (Qt::WA_DeleteOnClose);
-    connect (&profile, &PowerSource::updated, dialog, &AdvancedDialog::refresh);
-    connect (dialog, &QDialog::finished, this, show_firmware);
-    dialog->open ();
+  connect (&profile, &PowerSource::updated, this, [this, previous = QString ()] () mutable {
+    const auto *setting = profile.state ().find ({});
+    const auto current = setting ? setting->current : QString ();
+    firmware->setEnabled (!profile.pending ());
+    if (profile.pending () || current != previous)
+      firmware->cancel_review ();
+    previous = current;
+    if (!profile.pending () && isVisible ())
+      firmware->refresh ();
   });
-  setMinimumWidth (440);
+  setMinimumWidth (400);
+  resize (qMax (480, fontMetrics ().averageCharWidth () * 54), 400);
 
   QDBusConnection::systemBus ().connect (
     "org.freedesktop.login1", "/org/freedesktop/login1",
     "org.freedesktop.login1.Manager", "PrepareForSleep", this, SLOT (resume (bool)));
   if (use_tray && QSystemTrayIcon::isSystemTrayAvailable ())
     create_tray ();
+}
+
+bool
+PowerWindow::eventFilter (QObject *object, QEvent *event)
+{
+  // Fit the panels until the user chooses a height. Small screens scroll instead.
+  if (event->type () == QEvent::LayoutRequest && object == settings->widget ()
+      && isVisible () && !isMaximized () && !isFullScreen ()
+      && (!fitted_height || height () == fitted_height))
+    {
+      const int content = settings->widget ()->heightForWidth (settings->width ());
+      const int surroundings = height () - settings->viewport ()->height ();
+      const int space_below = screen ()->availableGeometry ().bottom () - frameGeometry ().bottom ();
+      const int available = height () + qMax (0, space_below);
+      fitted_height = qBound (minimumSizeHint ().height (), content + surroundings, available);
+      resize (width (), fitted_height);
+    }
+  return QWidget::eventFilter (object, event);
 }
 
 void
@@ -328,13 +353,16 @@ PowerWindow::start ()
 void
 PowerWindow::resume (bool sleeping)
 {
-  if (!sleeping)
+  if (sleeping)
+    firmware->cancel_review ();
+  else
     refresh ();
 }
 
 void
 PowerWindow::refresh ()
 {
+  firmware->cancel_review ();
   charging.refresh ();
   profile.refresh ();
 }
@@ -348,6 +376,13 @@ PowerWindow::show_window ()
   raise ();
   activateWindow ();
   refresh ();
+}
+
+void
+PowerWindow::hideEvent (QHideEvent *event)
+{
+  firmware->cancel_review ();
+  QWidget::hideEvent (event);
 }
 
 void

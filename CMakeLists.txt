@@ -21,8 +21,7 @@ set(core_files src/advanced.cpp src/advanced.h
 add_library(status STATIC ${core_files})
 target_link_libraries(status PUBLIC firmware Qt6::DBus Intl::Intl)
 
-set(ui_files src/advanced-dialog.cpp src/advanced-dialog.h
-    src/firmware-panel.cpp src/firmware-panel.h
+set(ui_files src/firmware-panel.cpp src/firmware-panel.h
     src/window.cpp src/window.h src/tray.cpp)
 add_library(desktop STATIC ${ui_files})
 target_link_libraries(desktop PUBLIC status Qt6::Widgets)

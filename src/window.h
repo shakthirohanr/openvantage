@@ -5,9 +5,11 @@
 
 #include <QFrame>
 
+class FirmwarePanel;
 class QHBoxLayout;
 class QLabel;
 class QMenu;
+class QScrollArea;
 class QSystemTrayIcon;
 class QVBoxLayout;
 
@@ -34,6 +36,8 @@ public:
 
 protected:
   void closeEvent (QCloseEvent *event) override;
+  void hideEvent (QHideEvent *event) override;
+  bool eventFilter (QObject *object, QEvent *event) override;
 
 private slots:
   void refresh ();
@@ -47,6 +51,9 @@ private:
 
   PowerSource charging { Source::Charging };
   PowerSource profile { Source::Profile };
+  FirmwarePanel *firmware;
+  QScrollArea *settings;
+  int fitted_height = 0;
   QSystemTrayIcon *tray = nullptr;
   QMenu *menu = nullptr;
 };

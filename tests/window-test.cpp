@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "fake.h"
-#include "advanced-dialog.h"
+#include "firmware-panel.h"
+#include "firmware.h"
 #include "window.h"
 
 #include <QApplication>
 #include <QComboBox>
 #include <QDBusContext>
 #include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QFontDatabase>
 #include <QLabel>
 #include <QMenu>
-#include <QMessageBox>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSpinBox>
-#include <QTimer>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSystemTrayIcon>
@@ -96,6 +99,8 @@ class WindowTest : public QObject
 {
   Q_OBJECT
   Fake fake;
+  FirmwareDouble helper;
+  QDBusConnection bus { "unused" };
 
   void only_window (const PowerWindow &window)
   {
@@ -110,9 +115,28 @@ private slots:
   void initTestCase ()
   {
     QVERIFY (fake.start ());
+    bus = QDBusConnection::connectToBus (
+      qEnvironmentVariable ("DBUS_SESSION_BUS_ADDRESS"), "advanced-test");
+    QVERIFY (bus.registerObject (helper_path, &helper, QDBusConnection::ExportAllSlots));
     QApplication::setWindowIcon (QIcon (":/openvantage.svg"));
   }
-  void init () { fake.reset (); }
+  void init ()
+  {
+    fake.reset ();
+    helper.reads = helper.writes = 0;
+    helper.effective_limit = -1;
+    helper.limit_error.clear ();
+    helper.delay_read = false;
+    helper.delayed = {};
+    helper.state.profile = "custom";
+    helper.state.choices = { "balanced", "custom", "max-power" };
+    helper.state.minimum = 85;
+    helper.state.maximum = 100;
+    helper.state.step = 1;
+    helper.state.limit = helper.state.default_limit = 100;
+  }
+
+  void cleanup () { bus.unregisterService (helper_service); }
 
   void readOnlyEvents ()
   {
@@ -268,66 +292,130 @@ private slots:
     QVERIFY (fake.data.writes.isEmpty ());
   }
 
-  void advanced ()
+  void firmwareControls ()
   {
-    auto bus = QDBusConnection::connectToBus (
-      qEnvironmentVariable ("DBUS_SESSION_BUS_ADDRESS"), "advanced-test");
-    FirmwareDouble helper;
     helper.state.profile = "balanced";
     helper.state.choices = { "balanced", "custom" };
-    helper.state.minimum = 85;
-    helper.state.maximum = 100;
-    helper.state.limit = 100;
     helper.state.step = 3;
     helper.state.default_limit = 97;
     QVERIFY (bus.registerService (helper_service));
-    QVERIFY (bus.registerObject (helper_path, &helper, QDBusConnection::ExportAllSlots));
-    AdvancedDialog dialog (nullptr);
-    dialog.show ();
-    auto *custom = dialog.findChild<QPushButton *> ("custom");
-    auto *restore = dialog.findChild<QPushButton *> ("restore");
-    auto *spin = dialog.findChild<QSpinBox *> ();
-    auto *apply = dialog.findChild<QPushButton *> ("applyLimit");
-    QTRY_VERIFY (custom->isEnabled ());
-    QVERIFY (!dialog.findChild<QPushButton *> ("maxPower")->isVisible ());
+    PowerWindow window (false);
+    window.start ();
+    QTRY_VERIFY (window.findChild<QRadioButton *> ("profile-balanced"));
+    auto *toggle = window.findChild<QPushButton *> ("advanced");
+    auto *custom = window.findChild<QPushButton *> ("custom");
+    auto *restore = window.findChild<QPushButton *> ("restore");
+    auto *spin = window.findChild<QSpinBox *> ();
+    auto *apply = window.findChild<QPushButton *> ("applyLimit");
+    auto *confirm = window.findChild<QPushButton *> ("confirmLimit");
+    auto *cancel = window.findChild<QPushButton *> ("cancelLimit");
+    auto *question = window.findChild<QLabel *> ("limitQuestion");
+    QCOMPARE (helper.reads, 0);
+    QVERIFY (!custom->isVisible ());
+    toggle->click ();
+    QTRY_VERIFY (custom->isVisible () && custom->isEnabled ());
+    only_window (window);
+    QVERIFY (!window.findChild<QPushButton *> ("maxPower")->isVisible ());
     QVERIFY (!spin->isVisible ());
     QCOMPARE (helper.writes, 0);
     custom->click ();
-    QTRY_VERIFY (spin->isEnabled ());
+    QTRY_VERIFY (spin->isVisible () && spin->isEnabled ());
     QCOMPARE (spin->value (), 100);
     QCOMPARE (spin->minimum (), 85);
     QCOMPARE (spin->singleStep (), 3);
     QCOMPARE (helper.writes, 1);
+    QCOMPARE (helper.effective_limit, 100);
+    QVERIFY (apply->isEnabled ());
+    QCOMPARE (apply->text (), "Reapply limit");
 
-    // Arbitrary typed values must respect the step, and cancel must not write.
+    // Editing alone never writes. A single click applies a valid value.
     spin->setValue (90);
-    apply->click ();
-    QCOMPARE (helper.writes, 1);
-    auto answer = [&] (QMessageBox::StandardButton answer) {
-      QTimer::singleShot (0, &dialog, [answer] {
-        auto *box = qobject_cast<QMessageBox *> (QApplication::activeModalWidget ());
-        QVERIFY (box);
-        box->button (answer)->click ();
-      });
-    };
+    QVERIFY (!apply->isEnabled ());
+    QVERIFY (window.findChild<QLabel *> ("firmwareInfo")->text ().contains ("3 °C"));
     spin->setValue (94);
-    answer (QMessageBox::No);
-    apply->click ();
     QCOMPARE (helper.writes, 1);
-    answer (QMessageBox::Yes);
+    QCOMPARE (apply->text (), "Apply limit");
     apply->click ();
-    QTRY_VERIFY (apply->isEnabled ());
+    only_window (window);
+    QVERIFY (!question->isVisible ());
+    QVERIFY (!confirm->isVisible ());
+    QVERIFY (spin->isVisible ());
+    QVERIFY (!apply->isEnabled ());
+    QVERIFY (window.findChild<QRadioButton *> ("charge-fast")->isEnabled ());
+    apply->click ();
+    QTRY_VERIFY (spin->isEnabled ());
     QCOMPARE (helper.state.limit, 94);
-    answer (QMessageBox::Yes);
+    QCOMPARE (helper.writes, 2);
+    QVERIFY (apply->isEnabled ());
+    QCOMPARE (apply->text (), "Reapply limit");
+
     restore->click ();
-    QTRY_VERIFY (apply->isEnabled ());
+    QVERIFY (question->isVisible ());
+    QVERIFY (question->text ().contains ("94 °C"));
+    QVERIFY (question->text ().contains ("97 °C"));
+    QVERIFY (confirm->isVisible ());
+    cancel->click ();
+    QVERIFY (!confirm->isVisible ());
+    QCOMPARE (spin->value (), 94);
+    QCOMPARE (helper.writes, 2);
+    restore->click ();
+    confirm->click ();
+    QTRY_VERIFY (spin->isEnabled ());
     QCOMPARE (helper.state.limit, 97);
     QCOMPARE (helper.writes, 3);
     helper.state.default_limit = 87;
-    dialog.refresh ();
-    QTRY_VERIFY (apply->isEnabled ());
-    QVERIFY (!restore->isVisible ());
-    QVERIFY (bus.unregisterService (helper_service));
+    window.findChild<QPushButton *> ("refresh")->click ();
+    QTRY_VERIFY (!restore->isVisible ());
+    toggle->click ();
+    QVERIFY (!spin->isVisible ());
+    QVERIFY (window.findChild<QLabel *> ("firmwareSummary")->text ().contains ("97 °C"));
+    only_window (window);
+    QVERIFY (fake.data.writes.isEmpty ());
+  }
+
+  void maxPowerHidesLimit ()
+  {
+    helper.state.profile = "max-power";
+    helper.state.limit = 85;
+    QVERIFY (bus.registerService (helper_service));
+    PowerWindow window (false);
+    window.start ();
+    QTRY_VERIFY (window.findChild<QRadioButton *> ("profile-balanced"));
+    auto *toggle = window.findChild<QPushButton *> ("advanced");
+    auto *summary = window.findChild<QLabel *> ("firmwareSummary");
+    auto *custom = window.findChild<QPushButton *> ("custom");
+    auto *current = window.findChild<QLabel *> ("currentLimit");
+    auto *spin = window.findChild<QSpinBox *> ();
+    toggle->click ();
+    QTRY_VERIFY (custom->isVisible () && custom->isEnabled ());
+    QCOMPARE (summary->text (), "Mode: Max Power");
+    for (auto *label : window.findChildren<QLabel *> ())
+      if (label->isVisible ())
+        {
+          QVERIFY (!label->text ().contains ("°C"));
+          QVERIFY (!label->text ().contains ("limit", Qt::CaseInsensitive));
+        }
+    QVERIFY (!spin->isVisible ());
+    toggle->click ();
+    QCOMPARE (summary->text (), "Mode: Max Power");
+    QCOMPARE (helper.writes, 0);
+
+    toggle->click ();
+    QTRY_VERIFY (custom->isVisible () && custom->isEnabled ());
+    custom->click ();
+    QTRY_VERIFY (current->isVisible () && spin->isVisible ());
+    QCOMPARE (current->text (), "85 °C");
+    QCOMPARE (spin->value (), 85);
+    QCOMPARE (helper.effective_limit, 85);
+    QCOMPARE (helper.writes, 1);
+    QVERIFY (window.findChild<QLabel *> ("firmwareInfo")->text ().contains ("85 °C"));
+    window.findChild<QPushButton *> ("maxPower")->click ();
+    QTRY_COMPARE (summary->text (), "Mode: Max Power");
+    QVERIFY (!current->isVisible ());
+    QVERIFY (!spin->isVisible ());
+    QCOMPARE (helper.writes, 2);
+    QCOMPARE (helper.effective_limit, -1);
+    QCOMPARE (helper.state.limit, 85);
   }
 
   void trayFallback ()
