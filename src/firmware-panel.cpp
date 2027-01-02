@@ -2,6 +2,8 @@
 #include "firmware-panel.h"
 #include "i18n.h"
 
+#include <KLed>
+#include <QColor>
 #include <QFormLayout>
 #include <QLabel>
 #include <QPushButton>
@@ -9,6 +11,17 @@
 #include <QSpinBox>
 #include <QStyle>
 #include <QVBoxLayout>
+
+static QColor
+mode_color (const QString &profile)
+{
+  // The Lenovo Gamezone power light uses purple for both advanced modes.
+  if (profile == "low-power") return QColorConstants::Svg::dodgerblue;
+  if (profile == "balanced") return Qt::white;
+  if (profile == "performance") return Qt::red;
+  if (profile == "max-power" || profile == "custom") return QColorConstants::Svg::mediumorchid;
+  return {};
+}
 
 static QFormLayout *
 wrapping_row ()
@@ -28,6 +41,10 @@ FirmwarePanel::FirmwarePanel () : SettingsPanel (translate ("Lenovo firmware"), 
   toggle->setCheckable (true);
   header->addWidget (toggle);
   auto *mode_row = new QHBoxLayout;
+  mode_led = new KLed (Qt::white, KLed::On, KLed::Sunken, KLed::Circular);
+  mode_led->setObjectName ("firmwareLed");
+  mode_led->setFixedSize (mode_led->sizeHint ());
+  mode_row->addWidget (mode_led, 0, Qt::AlignVCenter);
   summary = detail_label ();
   summary->setObjectName ("firmwareSummary");
   mode_row->addWidget (summary, 1);
@@ -134,6 +151,13 @@ FirmwarePanel::set_expanded (bool expanded)
 void
 FirmwarePanel::show_summary ()
 {
+  const auto color = mode_color (state.profile);
+  mode_led->setVisible (color.isValid ());
+  if (color.isValid ())
+    {
+      mode_led->setColor (color);
+      mode_led->setAccessibleName (translate ("Firmware mode: %1").arg (choice_label (state.profile)));
+    }
   QStringList values;
   if (!state.profile.isEmpty ())
     values << translate ("Mode: %1").arg (choice_label (state.profile));

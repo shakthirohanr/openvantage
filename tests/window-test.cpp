@@ -4,7 +4,9 @@
 #include "firmware.h"
 #include "window.h"
 
+#include <KLed>
 #include <QApplication>
+#include <QColor>
 #include <QComboBox>
 #include <QDBusContext>
 #include <QDBusMessage>
@@ -378,6 +380,47 @@ private slots:
     QCOMPARE (current->text (), "89 °C");
     QCOMPARE (spin->value (), 89);
     QCOMPARE (helper.writes, 1);
+  }
+
+  void firmwareModeLight ()
+  {
+    helper.state.profile = "low-power";
+    helper.state.limit = 86;
+    helper.state.choices = { "low-power", "balanced", "performance", "max-power", "custom" };
+    QVERIFY (bus.registerService (helper_service));
+    PowerWindow window (false);
+    window.start ();
+    QTRY_VERIFY (window.findChild<QRadioButton *> ("profile-balanced"));
+    auto *toggle = window.findChild<QPushButton *> ("advanced");
+    auto *summary = window.findChild<QLabel *> ("firmwareSummary");
+    auto *led = window.findChild<KLed *> ("firmwareLed");
+    QVERIFY (led);
+    toggle->click ();
+    QTRY_VERIFY (window.findChild<QPushButton *> ("custom")->isVisible ());
+    QVERIFY (led->isVisible ());
+    QCOMPARE (led->state (), KLed::On);
+    QCOMPARE (led->color (), QColorConstants::Svg::dodgerblue);
+
+    // The desktop profile stays Balanced while the firmware mode changes.
+    auto check_mode = [&] (const QString &profile, const QColor &color) {
+      helper.state.profile = profile;
+      window.findChild<QPushButton *> ("refresh")->click ();
+      QTRY_COMPARE (summary->text (), "Mode: " + choice_label (profile));
+      QCOMPARE (led->isVisible (), color.isValid ());
+      if (color.isValid ())
+        QCOMPARE (led->color (), color);
+    };
+    check_mode ("balanced", Qt::white);
+    check_mode ("performance", Qt::red);
+    check_mode ("unknown", {});
+    check_mode ("custom", QColorConstants::Svg::mediumorchid);
+    check_mode ("max-power", QColorConstants::Svg::mediumorchid);
+    toggle->click ();
+    QVERIFY (led->isVisible ());
+    QCOMPARE (led->color (), QColorConstants::Svg::mediumorchid);
+    QCOMPARE (summary->text (), "Mode: Max Power");
+    QCOMPARE (helper.writes, 0);
+    QVERIFY (fake.data.writes.isEmpty ());
   }
 
   void firmwareControls ()

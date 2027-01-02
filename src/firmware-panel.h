@@ -4,6 +4,7 @@
 #include "advanced.h"
 #include "window.h"
 
+class KLed;
 class QPushButton;
 class QSpinBox;
 
@@ -30,6 +31,7 @@ private:
 
   Firmware state;
   QPushButton *toggle;
+  KLed *mode_led;
   QLabel *summary;
   QWidget *controls;
   QPushButton *custom;

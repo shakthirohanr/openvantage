@@ -5,9 +5,9 @@ It checks each change and shows the setting your laptop reports.
 
 ## Build and run
 
-Install a C++17 compiler, CMake 3.20 or newer, Make or Ninja, and the Qt 6
-Core, D-Bus and Widgets development packages. Tests also need Qt Test and
-`dbus-run-session`.
+Install a C++17 compiler, CMake 3.20 or newer, and Make or Ninja.
+The app needs the Qt 6 Core, D-Bus and Widgets development packages and
+KDE Frameworks 6 KWidgetsAddons. Tests also need Qt Test and `dbus-run-session`.
 
 Run these commands to build the app, run the tests and open the window.
 

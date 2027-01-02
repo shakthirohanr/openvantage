@@ -4,6 +4,7 @@ project(openvantage VERSION 0.0.1 LANGUAGES CXX)
 include(GNUInstallDirs)
 include(CTest)
 find_package(Qt6 REQUIRED COMPONENTS Core DBus Widgets)
+find_package(KF6WidgetsAddons REQUIRED)
 find_package(Intl REQUIRED)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
@@ -24,7 +25,7 @@ target_link_libraries(status PUBLIC firmware Qt6::DBus Intl::Intl)
 set(ui_files src/firmware-panel.cpp src/firmware-panel.h
     src/window.cpp src/window.h src/tray.cpp)
 add_library(desktop STATIC ${ui_files})
-target_link_libraries(desktop PUBLIC status Qt6::Widgets)
+target_link_libraries(desktop PUBLIC status Qt6::Widgets KF6::WidgetsAddons)
 
 add_executable(openvantage src/main.cpp data/resources.qrc)
 target_compile_definitions(openvantage PRIVATE
