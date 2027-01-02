@@ -5,6 +5,7 @@ include(GNUInstallDirs)
 include(CTest)
 find_package(Qt6 REQUIRED COMPONENTS Core DBus Widgets)
 find_package(KF6WidgetsAddons REQUIRED)
+find_package(KF6Screen QUIET)
 find_package(Intl REQUIRED)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
@@ -25,9 +26,17 @@ target_link_libraries(status PUBLIC firmware Qt6::DBus Intl::Intl)
 
 set(ui_files src/firmware-panel.cpp src/firmware-panel.h
     src/keyboard-panel.cpp src/keyboard-panel.h
+    src/display.h src/kscreen.cpp src/kscreen.h
     src/window.cpp src/window.h src/tray.cpp)
 add_library(desktop STATIC ${ui_files})
 target_link_libraries(desktop PUBLIC status Qt6::Widgets KF6::WidgetsAddons)
+if(KF6Screen_FOUND)
+    target_compile_features(desktop PRIVATE cxx_std_20)
+    target_compile_definitions(desktop PRIVATE HAVE_KSCREEN)
+    target_link_libraries(desktop PRIVATE KF6::Screen)
+else()
+    message(STATUS "libkscreen was not found. Refresh rate controls are disabled.")
+endif()
 
 add_executable(openvantage src/main.cpp data/resources.qrc)
 target_compile_definitions(openvantage PRIVATE
@@ -66,9 +75,16 @@ if(BUILD_TESTING)
     add_dependencies(status-test openvantage)
     add_executable(window-test tests/window-test.cpp data/resources.qrc)
     target_link_libraries(window-test PRIVATE desktop fake)
+    add_executable(display-test tests/display-test.cpp)
+    target_link_libraries(display-test PRIVATE desktop fake)
     add_executable(keyboard-test tests/keyboard-test.cpp)
     target_link_libraries(keyboard-test PRIVATE desktop fake)
-    set(suites status window keyboard)
+    if(KF6Screen_FOUND)
+        target_compile_features(display-test PRIVATE cxx_std_20)
+        target_compile_definitions(display-test PRIVATE HAVE_KSCREEN)
+        target_link_libraries(display-test PRIVATE KF6::Screen)
+    endif()
+    set(suites status window display keyboard)
     if(BUILD_HELPER)
         add_executable(helper-test tests/helper-test.cpp)
         target_link_libraries(helper-test PRIVATE firmware-service fake)
@@ -96,7 +112,7 @@ set(dist_files CMakeLists.txt LICENSE README.md
     data/resources.qrc data/${app_id}.svg
     packaging/README.md
     tests/run.sh tests/policy-test.cpp tests/helper-test.cpp tests/status-test.cpp tests/window-test.cpp
-    tests/keyboard-test.cpp tests/fake.cpp tests/fake.h)
+    tests/display-test.cpp tests/keyboard-test.cpp tests/fake.cpp tests/fake.h)
 set(dist_dir "${CMAKE_CURRENT_BINARY_DIR}/dist")
 foreach(file IN LISTS dist_files)
     get_filename_component(dir "${file}" DIRECTORY)

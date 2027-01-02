@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "display.h"
+#include "fake.h"
+
+#include <QTest>
+#ifdef HAVE_KSCREEN
+#include "kscreen.h"
+#include <KScreen/Config>
+#include <KScreen/Mode>
+#include <KScreen/Output>
+#include <KScreen/Screen>
+#endif
+
+namespace
+{
+constexpr int high = 165003;
+constexpr int low = 60000;
+
+#ifdef HAVE_KSCREEN
+KScreen::ModePtr
+mode (const QString &id, float rate, QSize size = { 2560, 1440 })
+{
+  const auto result = KScreen::ModePtr::create ();
+  result->setSize (size);
+  result->setId (id);
+  result->setRefreshRate (rate);
+  return result;
+}
+
+KScreen::OutputPtr
+output (int id, KScreen::Output::Type type)
+{
+  const auto result = KScreen::OutputPtr::create ();
+  result->setId (id);
+  result->setName (type == KScreen::Output::Panel ? "eDP-2" : "HDMI-A-1");
+  result->setType (type);
+  result->setConnected (true);
+  // Newer KScreen ignores setEnabled unless the output is switchable.
+  []<class Output> (Output &device) {
+    if constexpr (requires { Output::Capability::Disable; })
+      device.setCapabilities (Output::Capability::Disable);
+  } (*result);
+  result->setEnabled (true);
+  result->setScale (1.3);
+  result->setPos ({ (id - 1) * 2560, 0 });
+  result->setModes ({ { "1", mode ("1", 165.003f) }, { "2", mode ("2", 60) },
+                      { "3", mode ("3", 144, { 1920, 1080 }) },
+                      { "4", mode ("4", qQNaN ()) }, { "5", mode ("5", 0) },
+                      { "6", mode ("6", 165.003f) } });
+  result->setCurrentModeId ("1");
+  return result;
+}
+
+template<typename Output>
+void
+exclude_custom_modes (Output &panel, const KScreen::ConfigPtr &config)
+{
+  if constexpr (requires { panel.customModes (); })
+    {
+      auto modes = panel.customModes ();
+      auto &custom = modes.emplaceBack ();
+      custom.size = { 2560, 1440 };
+      custom.refreshRate = 60;
+      panel.setCustomModes (modes);
+      QVERIFY (!with_rate (config, low));
+      QCOMPARE (laptop_display (config).modes.size (), 1);
+      panel.setCustomModes ({});
+    }
+}
+#endif
+} // namespace
+
+class DisplayTest : public QObject
+{
+  Q_OBJECT
+
+private slots:
+  void initTestCase () { QVERIFY (private_bus ()); }
+
+#ifdef HAVE_KSCREEN
+  void kscreenModes ()
+  {
+    auto config = KScreen::ConfigPtr::create ();
+    config->setScreen (KScreen::ScreenPtr::create ());
+    auto panel = output (1, KScreen::Output::Panel);
+    auto hdmi = output (2, KScreen::Output::HDMI);
+    config->addOutput (hdmi);
+    QVERIFY (!laptop_display (config).current);
+    config->addOutput (panel);
+    const auto state = laptop_display (config);
+    QCOMPARE (state.modes.size (), 2);
+    QCOMPARE (state.modes.value (high), "1");
+    QCOMPARE (state.modes.value (low), "2");
+    QCOMPARE (state.current, high);
+    QVERIFY (!with_rate (config, high));
+    QVERIFY (!with_rate (config, 144000));
+    QVERIFY (!with_rate (config, 99999));
+    const auto candidate = with_rate (config, low);
+    QVERIFY (candidate);
+    QCOMPARE (candidate->output (1)->currentModeId (), "2");
+    QCOMPARE (candidate->output (1)->scale (), panel->scale ());
+    QCOMPARE (candidate->output (2)->currentModeId (), "1");
+    QCOMPARE (candidate->output (2)->pos (), hdmi->pos ());
+    QCOMPARE (panel->currentModeId (), "1");
+    panel->setCurrentModeId ("6");
+    QVERIFY (!with_rate (config, low));
+    panel->setCurrentModeId ("1");
+    exclude_custom_modes (*panel, config);
+    hdmi->setReplicationSource (1);
+    QVERIFY (!with_rate (config, low));
+    hdmi->setReplicationSource (0);
+    panel->setEnabled (false);
+    QVERIFY (!with_rate (config, low));
+    panel->setEnabled (true);
+    panel->setConnected (false);
+    QVERIFY (!with_rate (config, low));
+    panel->setConnected (true);
+    config->addOutput (output (3, KScreen::Output::Panel));
+    QVERIFY (!with_rate (config, low));
+  }
+#endif
+};
+
+QTEST_MAIN (DisplayTest)
+#include "display-test.moc"
